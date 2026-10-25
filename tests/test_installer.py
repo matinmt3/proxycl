@@ -26,6 +26,13 @@ printf '%s\\t' "$(basename "$0")" "$@" >> "$MOCK_LOG"
 printf '\\n' >> "$MOCK_LOG"
 """
 MOCKS = {
+    "mv": COMMON
+    + """
+if [[ "${MOCK_CREATE_TARGET_AT_ACTIVATION:-}" == 1 ]]; then
+    mkdir -p -- "$MOCK_TARGET"
+fi
+exec "$MOCK_REAL_MV" "$@"
+""",
     "pkg": COMMON
     + """
 [[ "${MOCK_FAIL:-}" != "pkg_$1" ]] || exit 21
@@ -84,6 +91,10 @@ fi
 if [[ "$1" == -m && "$2" == pip ]]; then
     [[ "$3" == install && -f requirements-lite.txt ]] || exit 98
     [[ "${MOCK_FAIL:-}" != pip ]] || exit 26
+    if [[ "${MOCK_CREATE_TARGET_DURING_PIP:-}" == 1 ]]; then
+        mkdir -p -- "$MOCK_TARGET"
+        printf 'keep late file' > "$MOCK_TARGET/user-note.txt"
+    fi
 elif [[ "$1" == -c ]]; then
     [[ -f main.py ]] || exit 99
     [[ "${MOCK_FAIL:-}" != runtime ]] || exit 27
@@ -124,6 +135,9 @@ class OfflineInstall:
         self.options = {}
         for name, source in MOCKS.items():
             file = self.bin / name
+            if os.name != "nt":
+                # Termux has no /usr/bin/env; use its real Bash interpreter.
+                source = source.replace("#!/usr/bin/env bash", f"#!{self.bash}", 1)
             file.write_text(source, encoding="utf-8", newline="\n")
             file.chmod(0o755)
 
@@ -154,6 +168,9 @@ class OfflineInstall:
             {
                 "HOME": shell_path(self.home),
                 "MOCK_BIN": shell_path(self.bin),
+                "MOCK_REAL_PATH": "/usr/bin:/bin" if os.name == "nt" else os.environ["PATH"],
+                "MOCK_REAL_MV": "/usr/bin/mv" if os.name == "nt" else shutil.which("mv"),
+                "MOCK_HIDE_PKG": "0" if (self.bin / "pkg").is_file() else "1",
                 "INSTALLER": shell_path(INSTALLER),
                 "MOCK_LOG": shell_path(self.log),
                 "MOCK_FAIL": failure,
@@ -167,8 +184,13 @@ class OfflineInstall:
         # Git for Windows' launcher prepends its real git.exe directory. Reset PATH
         # inside Bash and refuse to proceed unless all substitutes resolve first.
         command = (
-            'export PATH="$MOCK_BIN:/usr/bin:/bin"; hash -r; '
+            'export PATH="$MOCK_BIN:$MOCK_REAL_PATH"; hash -r; '
             'for tool in git python; do [[ "$(command -v "$tool")" == "$MOCK_BIN/$tool" ]] || exit 103; done; '
+            # The native Termux PATH also contains real pkg. Mask it in the
+            # unsupported-platform case so this regression cannot run it.
+            'if [[ "$MOCK_HIDE_PKG" == 1 ]]; then '
+            'command() { if [[ "$*" == "-v pkg" ]]; then return 1; fi; builtin command "$@"; }; '
+            "pkg() { exit 104; }; export -f command pkg; fi; "
             'bash <(cat "$INSTALLER")'
         )
         self.result = subprocess.run(
@@ -243,6 +265,7 @@ def test_fresh_install_and_keyboard_input(offline_install, layout):
     assert pip[-2:] == ["-r", "requirements-lite.txt"]
     runtime_check = run.calls("python", "-c")
     assert len(runtime_check) == 1 and "AES.new" in runtime_check[0][1]
+    assert "termux-exec" in run.calls("pkg", "install")[0]
 
 
 @pytest.mark.parametrize("gitfile", [False, True])
@@ -258,6 +281,52 @@ def test_existing_checkout_updates_without_losing_files(offline_install, gitfile
     bootstrap = [e for e in run.events if e[0] == "python" and e[1].endswith("/update_bootstrap.py")]
     assert len(bootstrap) == 1 and bootstrap[0][-2:] == [shell_path(run.target), "main"]
     assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_existing_incomplete_runtime_has_a_safe_separate_recovery_instruction(offline_install):
+    run = offline_install
+    run.checkout()
+    prior_recovery = run.target.with_name(run.target.name + ".recovery")
+    prior_recovery.mkdir()
+    (prior_recovery / "keep.txt").write_text("other installation", encoding="utf-8")
+    run.run(failure="runtime")
+    assert run.result.returncode == 1
+    assert "base Python dependencies" in run.result.stderr
+    assert "REVMAMAD_DIR=" in run.result.stderr and ".recovery-2" in run.result.stderr
+    assert (
+        "https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v4/install.sh" in run.result.stderr
+    )
+    assert not run.calls("git", "clone") and not run.calls("python", "-m")
+    assert not run.calls("pkg", "update") and not run.calls("pkg", "install")
+    assert not run.calls("python", "launcher.py")
+    assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep"
+    assert (prior_recovery / "keep.txt").read_text(encoding="utf-8") == "other installation"
+
+
+def test_recovery_instruction_keeps_custom_repository_private(offline_install):
+    run = offline_install
+    run.repo = "https://fixture-token@example.invalid/private/project.git"
+    run.options["REVMAMAD_REPO"] = run.repo
+    run.checkout()
+    run.run(failure="runtime")
+    assert run.result.returncode == 1
+    assert "fixture-token" not in run.result.stdout + run.result.stderr
+    assert "REVMAMAD_DIR=" in run.result.stderr and "repository and branch overrides" in run.result.stderr
+    assert not run.calls("git", "clone") and not run.calls("python", "-m")
+    assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_managed_runtime_is_not_rejected_for_private_dependencies_missing_from_base(offline_install):
+    run = offline_install
+    run.checkout()
+    managed = run.target / ".revmamad"
+    managed.mkdir()
+    pointer = managed / "active-runtime.json"
+    pointer.write_text('{"python":".revmamad/runtimes/fixture/bin/python"}', encoding="utf-8")
+    run.run(failure="runtime")
+    run.assert_launched()
+    assert not run.calls("python", "-c") and not run.calls("python", "-m")
+    assert pointer.is_file()
 
 
 @pytest.mark.parametrize("gitfile", [False, True])
@@ -322,6 +391,41 @@ def test_failed_partial_clone_can_be_retried(offline_install):
     assert run.result.returncode == 1 and not run.target.exists()
     run.run()
     run.assert_launched()
+
+
+@pytest.mark.parametrize("failure", ["pip", "runtime"])
+def test_failed_dependency_setup_can_be_retried_as_a_fresh_install(offline_install, failure):
+    run = offline_install
+    run.run(failure=failure)
+    assert run.result.returncode == 1
+    # A checkout must not look installed until its dependencies actually work.
+    assert not run.target.exists()
+    assert not list(run.target.parent.glob(run.target.name + ".install.*"))
+    run.run()
+    run.assert_launched()
+    assert len(run.calls("python", "-m")) == 1
+    assert not [e for e in run.events if e[0] == "python" and e[1].endswith("/update_bootstrap.py")]
+
+
+def test_new_directory_during_dependency_setup_is_not_touched(offline_install):
+    run = offline_install
+    run.options["MOCK_CREATE_TARGET_DURING_PIP"] = "1"
+    run.run()
+    assert run.result.returncode == 1
+    assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep late file"
+    assert not (run.target / ".git").exists()
+    assert not run.calls("python", "launcher.py")
+    assert not list(run.target.parent.glob(run.target.name + ".install.*"))
+
+
+def test_empty_directory_created_at_activation_is_not_replaced(offline_install):
+    run = offline_install
+    run.options["MOCK_CREATE_TARGET_AT_ACTIVATION"] = "1"
+    run.run()
+    assert run.result.returncode == 1
+    assert run.target.is_dir() and list(run.target.iterdir()) == []
+    assert not run.calls("python", "launcher.py")
+    assert not list(run.target.parent.glob(run.target.name + ".install.*"))
 
 
 def test_repository_branch_and_directory_overrides(offline_install):

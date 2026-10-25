@@ -84,6 +84,8 @@ def test_recovery_command_bypasses_broken_runtime_with_global_options(tmp_path, 
 
 
 def test_launcher_allows_recovery_while_pending_update_exists(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
     import launcher
 
     state = tmp_path / ".revmamad" / "updates"
@@ -92,6 +94,15 @@ def test_launcher_allows_recovery_while_pending_update_exists(tmp_path, monkeypa
     monkeypatch.setattr(launcher, "__file__", str(tmp_path / "launcher.py"))
     monkeypatch.setattr(launcher.sys, "argv", ["launcher.py", "update", "--rollback"])
     calls = []
+    monkeypatch.setattr(
+        launcher,
+        "os",
+        SimpleNamespace(
+            name=launcher.os.name,
+            chdir=lambda directory: None,
+            execv=lambda executable, argv: calls.append(argv) or 0,
+        ),
+    )
     monkeypatch.setattr(launcher.subprocess, "call", lambda argv, **kwargs: calls.append(argv) or 0)
     assert launcher.main() == 0
     assert calls[0][2:] == ["update", "--rollback"]

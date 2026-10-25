@@ -210,15 +210,32 @@ def test_complete_rejected_screening_reports_complete_candidate_coverage(config,
 
 
 def test_timebox_resume_keeps_finished_finalists_and_pending_pool_separate(config, monkeypatch):
+    from types import SimpleNamespace
+
     from collector.collector import Collector
 
-    config.scan.time_budget_seconds = 0.15
+    config.scan.time_budget_seconds = 10
+    policy_now = 1000.0
+    # Only the scan policy clock advances; asyncio scheduling and evidence
+    # timestamps stay real. Disk/setup speed must not decide which phase runs.
+    policy_time = SimpleNamespace(monotonic=lambda: policy_now, time=time.time)
+    for module in ("scan", "tester.staged", "utils.scan_control"):
+        monkeypatch.setattr(f"{module}.time", policy_time)
     proxies = [Proxy(f"proxy{index}.example", 443, "a" * 32) for index in range(3)]
     monkeypatch.setattr(Collector, "collect", lambda self: proxies)
+    baseline_completed = 0
 
     async def first_probe(proxy, **kwargs):
+        nonlocal policy_now, baseline_completed
         if proxy.server != "proxy0.example" and kwargs["ping_count"] == 3:
-            await asyncio.Event().wait()
+            assert baseline_completed == config.testing.retries
+            # Expire baseline admission while retaining half the reserved
+            # finalist time. The real controller must cancel this blocked probe.
+            policy_now += config.scan.time_budget_seconds * (1 - config.scan.finalist_reserve_fraction / 2)
+            # A broken reservation must fail, not hang on the frozen policy clock.
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=5)
+        if kwargs["ping_count"] == 3:
+            baseline_completed += 1
         return success(kwargs)
 
     install_probes(monkeypatch, first_probe)

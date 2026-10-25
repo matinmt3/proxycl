@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -174,8 +175,26 @@ def _remove_stage(root, stage):
     actual = stage.resolve()
     if stage.is_symlink() or actual.parent != base or not stage.name.startswith("stage-"):
         raise UpdateError("Refusing cleanup outside this update's staging directory")
+
+    def remove_readonly_git_file(function, filename, exception_info):
+        error = exception_info[1]
+        path = Path(filename)
+        # Git marks pack files read-only on Windows. Retry only a file unlink
+        # inside this owned stage; never chmod redirected paths or mask errors.
+        if (
+            os.name != "nt"
+            or not isinstance(error, PermissionError)
+            or function is not os.unlink
+            or path.is_symlink()
+            or not path.resolve().is_relative_to(actual)
+            or path.stat().st_mode & stat.S_IWRITE
+        ):
+            raise error
+        path.chmod(path.stat().st_mode | stat.S_IWRITE)
+        function(filename)
+
     if stage.exists():
-        shutil.rmtree(stage)
+        shutil.rmtree(stage, onerror=remove_readonly_git_file)
 
 
 def _record_valid(record):
@@ -252,6 +271,11 @@ def update(root: Path, *, rollback=False, check=False, ref=None, output_folder=N
         stage = Path(tempfile.mkdtemp(prefix="stage-", dir=managed / "updates"))
         try:
             _git(root, "clone", "--no-checkout", "--no-hardlinks", "--", str(root), str(stage))
+            # A shallow clone transfers advertised branch history, which can
+            # omit the candidate fetched into the installation's FETCH_HEAD.
+            # Fetch its pinned SHA from this local origin before checking out;
+            # this neither recontacts the remote nor follows a moving branch.
+            _git(stage, "fetch", "--no-tags", "--", "origin", after)
             _git(stage, "checkout", "--detach", after)
             if not (stage / "main.py").is_file() or not (stage / "requirements-lite.txt").is_file():
                 raise UpdateError("Candidate is missing application files")

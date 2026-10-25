@@ -15,7 +15,7 @@ def git(root, *args):
 
 
 @pytest.fixture
-def repositories(tmp_path, monkeypatch):
+def repositories(tmp_path, monkeypatch, request):
     remote, local = tmp_path / "remote", tmp_path / "installed"
     remote.mkdir()
     git(remote, "init", "-b", "main")
@@ -26,7 +26,13 @@ def repositories(tmp_path, monkeypatch):
     (remote / ".gitignore").write_text(".revmamad/\noutput/\n")
     git(remote, "add", ".")
     git(remote, "commit", "-m", "baseline")
-    subprocess.run(["git", "clone", str(remote), str(local)], check=True, capture_output=True)
+    shallow = getattr(request, "param", "full") == "shallow"
+    arguments = ["git", "clone"]
+    if shallow:
+        arguments += ["--depth", "1"]
+    arguments += [remote.as_uri() if shallow else str(remote), str(local)]
+    subprocess.run(arguments, check=True, capture_output=True)
+    assert git(local, "rev-parse", "--is-shallow-repository") == str(shallow).lower()
     git(local, "config", "user.name", "Fixture")
     git(local, "config", "user.email", "fixture@example.invalid")
     old = git(local, "rev-parse", "HEAD")
@@ -48,6 +54,7 @@ def repositories(tmp_path, monkeypatch):
     return local, remote, old, new
 
 
+@pytest.mark.parametrize("repositories", ["full", "shallow"], indirect=True)
 def test_update_checks_candidate_before_switch_and_rollback_preserves_user_files(repositories):
     local, _, old, new = repositories
     user = local / ".revmamad" / "user-data"
@@ -66,6 +73,25 @@ def test_update_checks_candidate_before_switch_and_rollback_preserves_user_files
     assert (local / "note.txt").read_text() == "user note"
 
 
+@pytest.mark.parametrize("repositories", ["shallow"], indirect=True)
+def test_shallow_update_fetches_candidate_available_only_in_fetch_head(repositories):
+    local, remote, old, _ = repositories
+    # A depth-1 clone tracks only main. A separate requested branch is fetched
+    # into FETCH_HEAD without creating a remote-tracking branch in the install.
+    git(remote, "checkout", "-b", "release-candidate")
+    (remote / "candidate.txt").write_text("new candidate\n")
+    git(remote, "add", ".")
+    git(remote, "commit", "-m", "candidate outside tracked branch")
+    candidate = git(remote, "rev-parse", "HEAD")
+    assert updater.update(local, ref="release-candidate")["status"] == "updated"
+    assert git(local, "rev-parse", "HEAD") == candidate
+    assert not git(local, "for-each-ref", "refs/remotes/origin/release-candidate")
+    assert (local / "candidate.txt").read_text() == "new candidate\n"
+    assert updater.update(local, rollback=True)["status"] == "rolled_back"
+    assert git(local, "rev-parse", "HEAD") == old
+
+
+@pytest.mark.parametrize("repositories", ["full", "shallow"], indirect=True)
 def test_candidate_failure_does_not_change_installed_code(repositories, monkeypatch):
     local, _, old, _ = repositories
 
@@ -78,6 +104,7 @@ def test_candidate_failure_does_not_change_installed_code(repositories, monkeypa
     assert git(local, "rev-parse", "HEAD") == old
     assert "old" in (local / "main.py").read_text()
     assert not (local / ".revmamad" / "active-runtime.json").exists()
+    assert not list((local / ".revmamad" / "updates").glob("stage-*"))
 
 
 def test_dirty_edit_and_later_commit_are_not_discarded(repositories):

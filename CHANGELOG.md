@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.0-rc.3 — 2026-10-25 (prerelease)
+
+- Replace the POSIX launcher process instead of retaining a signal-owning wrapper. Actual Android/Termux PTY testing reproduced the old Ctrl+C failure and confirmed that the application can finish handling interruption and continue to its menu.
+- Keep fresh clones staged until dependency installation and imports succeed; interrupted or failed installation remains retryable. Preserve destinations created during setup and provide a separate recovery command for incomplete older installations without a managed runtime.
+- Include the Termux execution helper among fresh-install package prerequisites. Its upstream fix addresses an argument-vector allocation defect reproduced by native package builds in the emulator's ADB test context; keep the crypto dependency unchanged.
+- Fetch the pinned update commit explicitly into the local staging clone, fixing upgrades from the shallow repositories created by the one-line installer. Preserve rollback and personal data; handle read-only Windows Git pack cleanup only within the owned stage.
+- Run Android emulator checks separately from physical-device, actual-account, Telegram WEB client and multi-day calibration gates. Version 4 remains a prerelease.
+
 ## 4.0.0-rc.2 — 2026-10-23 (prerelease)
 
 - Recover an update even when its candidate runtime or pointer is broken; keep recovery usable through the launcher and with global CLI options. Serialize updates across different output configurations of one installation.
