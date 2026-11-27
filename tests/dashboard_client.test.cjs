@@ -106,6 +106,23 @@ test("quick link requires this job, matching endpoint and fresh proof at click t
   assert.equal(actions().length, 0);
 });
 
+test("paused polls still remove a quick-open link at its own expiry", () => {
+  const {context, element} = client();
+  let clock = Date.now();
+  const proof = strongRow({candidate_id:"a".repeat(64), provisional:false, evidence_status:"fresh"});
+  const row = {candidate_id:proof.candidate_id, server:proof.server, port:443, link:proof.tg_link,
+               tested_at:(clock - 1000)/1000, expires_at:(clock + 1000)/1000, proof};
+  context.Date = class extends Date { static now() {return clock;} };
+  let callback;
+  context.setTimeout = (fn, delay) => { assert.equal(delay,1000); callback=fn; return 1; };
+  context.job = {id:"one",state:"complete",action:"quick-open",choice:{mode:"mtproto",network:"home",goal:"message",choices:[row]}};
+  element("choice-goal").value = "message";
+  vm.runInContext("paused=true; network='home'; choiceJob='one'; controlJob=job; renderChoice()",context);
+  assert.ok(element("choice-result").children[0].children.some(child=>child.href));
+  clock += 1000; callback();
+  assert.equal(element("choice-result").children.length,0);
+});
+
 function webRow(path = "base/path", dd = false) {
   const inner = (dd ? "dd" : "") + "00112233445566778899aabbccddeeff";
   const server = "relay.example" + (path ? "/" + path : "");

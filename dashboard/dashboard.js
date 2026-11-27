@@ -26,6 +26,7 @@ let controlBusy = false;
 let controlInitialized = false;
 let choiceJob = null;
 let choiceRequest = 0;
+let choiceExpiryTimer;
 const compareSelection = new Set();
 const count = value => Number.isInteger(value) && value >= 0 ? value.toLocaleString() : "—";
 const percentage = value => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
@@ -706,6 +707,7 @@ function resetChoices() {
 }
 
 function renderChoice() {
+  clearTimeout(choiceExpiryTimer);
   const target = byId("choice-result");
   target.replaceChildren();
   if (!choiceJob || controlJob?.id !== choiceJob || controlJob.state !== "complete") return;
@@ -718,6 +720,8 @@ function renderChoice() {
     target.textContent = result.status === "no_fresh_media" ? "دو دور دانلود موفق و تازه برای این شبکه ثبت نشده است." : "اتصال تأییدشدهٔ تازه‌ای برای این انتخاب در دسترس نیست. یک اسکن جدید اجرا کنید.";
     return;
   }
+  const nextExpiry = Math.min(...choices.map(row => row.expires_at * 1000));
+  choiceExpiryTimer = setTimeout(renderChoice, Math.max(1, Math.ceil(nextExpiry - Date.now())));
   for (const [index, row] of choices.entries()) {
     const item = node("div", "", "library-row");
     item.append(node("b", `${index + 1}. ${row.server}:${row.port}`, "endpoint"));
@@ -745,7 +749,7 @@ function renderChoice() {
 document.addEventListener("visibilitychange", () => {
   clearTimeout(pollTimer);
   if (document.hidden) { if (activeRequest) activeRequest.abort(); }
-  else if (!paused) refresh(false);
+  else { renderChoice(); if (!paused) refresh(false); }
 });
 
 function evidenceState(proxy) {
@@ -881,7 +885,7 @@ byId("sources-import").addEventListener("change", async event => {
   } catch (error) { libraryFeedback(error.message, true); }
   finally { event.target.value = ""; }
 });
-byId("link-format").addEventListener("change", () => { linkFormat = byId("link-format").value === "https" ? "https" : "tg"; render(snapshots.get(mode), true); });
+byId("link-format").addEventListener("change", () => { linkFormat = byId("link-format").value === "https" ? "https" : "tg"; renderChoice(); render(snapshots.get(mode), true); });
 let theme = "dark";
 try { theme = localStorage.getItem("revmamad-theme") === "light" ? "light" : "dark"; } catch {}
 function applyTheme() {
