@@ -15,6 +15,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from utils.data_budget import open_probe_connection
 from utils.interruption import ScanInterrupted
 from utils.models import FailureReason, ProxyResult, TestSample
 from utils.scan_control import AdaptiveLimiter, ScanController, ScanStopped, scan_deadline
@@ -188,7 +189,7 @@ async def test_proxy_once(
         if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
             raise ValueError("Probe requires hostname and certificate validation")
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(
+            open_probe_connection(
                 proxy.server,
                 proxy.port,
                 limit=MAX_HEADER_BYTES,

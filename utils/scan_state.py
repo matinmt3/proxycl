@@ -416,6 +416,7 @@ def scan_fingerprint(config, mode: str) -> str:
                 "network",
                 "adaptive_workers",
                 "time_budget_seconds",
+                "data_budget_bytes",
                 "finalist_reserve_fraction",
                 "refresh_stale_on_resume",
             } or name.startswith(("resume", "checkpoint", "history")):
@@ -427,6 +428,10 @@ def scan_fingerprint(config, mode: str) -> str:
             semantics[name] = _mapping(getattr(config, name))
     content = json.dumps(semantics, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+class CompletedCheckpoint(ValueError):
+    """The saved pool has already finished."""
 
 
 class CheckpointStore:
@@ -488,7 +493,7 @@ class CheckpointStore:
         if updated < created or type(row.get("complete")) is not bool:
             raise ValueError("Invalid checkpoint timestamps or completion flag")
         if row["complete"]:
-            raise ValueError("Saved scan is already complete; start a fresh scan")
+            raise CompletedCheckpoint("Saved scan is already complete; start a fresh scan")
         candidates, state = row.get("candidates"), row.get("state")
         if (
             not isinstance(candidates, list)

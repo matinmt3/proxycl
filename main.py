@@ -18,7 +18,7 @@ from pathlib import Path
 from config.loader import AppConfig
 from utils.logger import setup_logger
 
-__version__ = "4.0.0-rc.3"
+__version__ = "5.0.0-alpha.1"
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 
@@ -97,13 +97,24 @@ def run_pipeline(config: AppConfig, export: bool = True, *, mode: str = "mtproto
     _message(f"Network: {config.scan.network} | Strategy: {outcome.summary.get('strategy', 'single')}")
     if outcome.summary.get("resumed"):
         _message("Resumed matching saved attempts; completed samples were not counted twice.")
+    usage = outcome.summary.get("data_budget")
+    if usage:
+        _message(
+            f"Application bytes this run: {usage['used_bytes']}/{usage['limit_bytes']} "
+            f"(feeds {usage['feed_bytes']}, probes {usage['probe_bytes']})"
+        )
     if outcome.summary.get("provisional"):
         _message("PROVISIONAL: the scan did not finish. Only completed observations are available so far.")
     if outcome.summary.get("time_budget_seconds") is not None:
         _message(
             f"Time budget: {outcome.summary['time_budget_seconds'] / 60:g} min | Candidate coverage: {outcome.summary.get('coverage_percent', 0):g}%"
         )
-    if outcome.summary.get("budget_exhausted"):
+    reason = outcome.summary.get("stop_reason")
+    if reason == "feed_data_budget":
+        _message("Feed byte limit reached. A new scan with a larger budget can collect additional sources.")
+    elif reason == "data_budget":
+        _message("Probe byte limit reached. Resume the saved queue with a new byte allowance.")
+    elif outcome.summary.get("budget_exhausted"):
         if outcome.summary.get("collection_complete") is False:
             _message("Time budget reached before collection finished. Start a fresh scan with more time.")
         else:
@@ -334,6 +345,46 @@ def _cmd_recheck_unlocked(config: AppConfig, *, mode: str = "mtproto", limit: in
     return cmd_best10(prepared, mode=mode, limit=limit)
 
 
+def transfer_pool(config, source_network, *, mode, limit=None):
+    """Run the interrupted source pool from scratch on the selected network."""
+    from copy import copy
+
+    from scan import _checkpoint_store, _load_checkpoint, _resume_pointer
+    from utils.process_lock import OutputRootLock
+    from utils.scan_state import CompletedCheckpoint
+    from utils.user_sources import apply_user_sources
+
+    source_network = _network_name(source_network)
+    config.scan.validate()
+    if source_network == config.scan.network or config.scan.resume:
+        raise ValueError("Choose a different destination network and start without --resume.")
+    with OutputRootLock(config.output.folder, operation="network transfer"):
+        destination = apply_user_sources(config)
+        files = [_resume_pointer(destination, mode), _checkpoint_store(destination, mode).path]
+        if mode == "web":
+            files.append(_checkpoint_store(destination, mode, "sqlite").path)
+        if any(path.exists() for path in files):
+            try:
+                _load_checkpoint(destination, mode)
+            except CompletedCheckpoint:
+                pass
+            else:
+                raise ValueError(
+                    "The destination already has an interrupted scan. Resume it or choose a new network profile."
+                )
+        origin = copy(destination)
+        origin.scan = replace(config.scan, network=source_network, refresh_stale_on_resume=True)
+        _, pool, _ = _load_checkpoint(origin, mode)
+        if not pool:
+            raise ValueError("The saved source queue is empty.")
+        prepared = copy(config)
+        prepared._favourite_proxies = pool
+        _message(
+            f"Testing {len(pool)} saved candidates from {source_network} afresh on {config.scan.network}."
+        )
+        return cmd_best10(prepared, mode=mode, limit=limit)
+
+
 def cmd_best10(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
     from exporter.exporter import eligible_results
     from scan import mode_folder
@@ -363,6 +414,16 @@ def cmd_dashboard(config: AppConfig, *, open_browser: bool = True) -> bool:
             prepared._scan_controller = ScanController(stop_event=stop_event)
             prepared.scan.resume = resume
             try:
+                if command == "quick-open":
+                    from utils.quick_choice import quick_choice
+
+                    return quick_choice(prepared, mode=mode, goal=prepared._quick_goal)
+                if command == "compare":
+                    from utils.quick_choice import compare_choices
+
+                    return compare_choices(
+                        prepared, mode=mode, goal=prepared._quick_goal, candidate_ids=prepared._compare_ids
+                    )
                 complete = (cmd_recheck if command == "recheck" else cmd_best10)(
                     prepared, mode=mode, limit=limit
                 )
@@ -745,8 +806,12 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
         print("15) Personal sources / منابع شخصی")
         print("16) Optional media test / تست اختیاری دانلود")
         print("17) Save settings / ذخیره تنظیمات شخصی")
+        print("18) Quick recheck / بازآزمایی سریع")
+        print("19) Compare / مقایسه")
+        print("20) Data budget / سقف مصرف اسکن")
+        print("21) Test a saved queue on this network / آزمون صف روی شبکه فعلی")
         try:
-            choice = input("\nChoose (1-17): ").strip()
+            choice = input("\nChoose (1-21): ").strip()
         except EOFError:
             _message("No keyboard input. Run a direct command, e.g. python main.py best10")
             return
@@ -835,8 +900,24 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
 
                 save_settings(config)
                 _message("Personal settings saved; tracked product files were preserved.")
+            elif choice in ("18", "19"):
+                from utils.quick_choice import compare_choices, print_choice, quick_choice
+
+                mode = _menu_mode()
+                if mode:
+                    goal = input("Goal (message/download): ").strip() or "message"
+                    action = quick_choice if choice == "18" else compare_choices
+                    print_choice(action(config, mode=mode, goal=goal))
+            elif choice == "20":
+                size = input("Application data budget in MiB per scan (0 = unlimited): ").strip()
+                allowance = None if size == "0" else _positive_int(size) * 1048576
+                config.scan = replace(config.scan, data_budget_bytes=allowance).validate()
+            elif choice == "21":
+                mode = _menu_mode()
+                if mode:
+                    transfer_pool(config, input("Source network: ").strip(), mode=mode)
             else:
-                print("Invalid choice. Type a number from 1 to 17.")
+                print("Invalid choice. Type a number from 1 to 21.")
         except KeyboardInterrupt:
             print("\nCancelled. Returning to the menu.")
         except EOFError:
@@ -886,10 +967,14 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] == "calibration":
+    if argv and argv[0] in ("calibration", "field"):
         try:
             if managed_runtime:
                 _activate_managed_runtime(argv)
+            if argv[0] == "field":
+                from benchmark.field import cli
+
+                return cli(argv[1:])
             from benchmark.calibration import main as calibration_main
 
             return calibration_main(argv[1:])
@@ -916,6 +1001,9 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
             "history",
             "selftest",
             "recheck",
+            "quick-open",
+            "compare",
+            "field",
             "add-webproxy",
             "doctor",
             "sources",
@@ -953,6 +1041,13 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
     parser.add_argument("--resume", action="store_true", help="continue a recent matching checkpoint")
     parser.add_argument("--minutes", type=_minutes, help="time budget, e.g. 3, 10 or 20 minutes")
     parser.add_argument("--fixed-workers", action="store_true", help="disable adaptive concurrency")
+    parser.add_argument("--data-mib", type=_positive_int, help="application data budget per scan in MiB")
+    parser.add_argument(
+        "--from-network", type=_network_name, help="retest a stopped candidate pool on --network"
+    )
+    parser.add_argument("--goal", choices=("message", "download"), help="quick-open or compare goal")
+    parser.add_argument("--candidate-id", action="append", help="display ID to compare (up to three)")
+    parser.add_argument("--open", action="store_true", help="open the first freshly rechecked Telegram link")
     parser.add_argument("--read-only", action="store_true", help="disable local dashboard scan controls")
     parser.add_argument("--link", help="WEB share link for add-webproxy")
     parser.add_argument("--data-dir", type=Path, help="explicit personal sources/settings directory")
@@ -991,6 +1086,29 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         "--no-prefilter", action="store_true", help="apply full strict tests to every selected candidate"
     )
     args = parser.parse_args(argv)
+    if args.command == "field":
+        parser.error("Use field as the first argument, e.g. field --help")
+    if args.from_network and (args.command != "best10" or args.resume or not args.network):
+        parser.error("--from-network requires best10 with an explicit destination --network and no --resume")
+    if (args.open and args.command != "quick-open") or (args.candidate_id and args.command != "compare"):
+        parser.error("--open requires quick-open and --candidate-id requires compare")
+    if args.goal and args.command not in ("quick-open", "compare"):
+        parser.error("--goal requires quick-open or compare")
+    if args.data_mib and args.command not in (
+        "best10",
+        "run",
+        "benchmark",
+        "dashboard",
+        "compare",
+        "quick-open",
+        "export",
+        "json",
+        "csv",
+        "recheck",
+        "scheduler",
+        "menu",
+    ):
+        parser.error("--data-mib requires a scan command")
     if args.n is not None and args.command not in ("top", "history"):
         parser.error("N is only supported with the 'top' and 'history' commands")
     if args.resume and args.command not in ("menu", "run", "best10", "export", "json", "csv", "recheck"):
@@ -1010,6 +1128,9 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
             config.scoring.policy = args.ranking_policy
         if args.network is not None:
             config.scan.network = args.network
+        if args.data_mib:
+            config.scan.data_budget_bytes = args.data_mib * 1048576
+            config.scan.validate()
         if args.resume:
             config.scan.resume = True
         if args.minutes is not None:
@@ -1029,6 +1150,18 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
             )
         if args.command == "menu":
             interactive_menu(config, open_browser=not args.no_browser)
+        elif args.from_network:
+            transfer_pool(config, args.from_network, mode=args.mode, limit=args.count)
+        elif args.command in ("quick-open", "compare"):
+            from utils.quick_choice import compare_choices, print_choice, quick_choice
+
+            if args.command == "quick-open":
+                result = quick_choice(config, mode=args.mode, goal=args.goal or "message")
+            else:
+                result = compare_choices(
+                    config, mode=args.mode, goal=args.goal or "message", candidate_ids=args.candidate_id
+                )
+            return 0 if print_choice(result, open_first=args.open) else 1
         elif args.command == "run":
             if args.mode == "mtproto" and args.count is None:
                 from exporter.exporter import eligible_results

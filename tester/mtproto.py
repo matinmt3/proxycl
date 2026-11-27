@@ -32,6 +32,8 @@ from tester.faketls import (
     wrap_tls_stream,
 )
 from tester.secrets import ProxySecret, decode_secret, normalize_port, normalize_server
+from utils.budget_http import UnsupportedBudgetTransport
+from utils.data_budget import open_probe_connection
 from utils.models import FailureReason, Proxy, TestSample
 
 ABRIDGED_TAG = b"\xef" * 4
@@ -309,8 +311,10 @@ async def test_proxy_strict(
 
             reader, writer = await open_connection(proxy, timeout=connect_timeout + handshake_timeout)
         else:
-            reader, writer = await asyncio.wait_for(asyncio.open_connection(server, port), connect_timeout)
+            reader, writer = await asyncio.wait_for(open_probe_connection(server, port), connect_timeout)
         tcp_latency_ms = (time.perf_counter() - connection_started) * 1000
+    except UnsupportedBudgetTransport:
+        raise
     except Exception as exc:
         return failed(_connection_failure_reason(exc))
     try:
@@ -400,9 +404,11 @@ async def test_proxy_once(
             reader, writer = await open_connection(proxy, timeout=connect_timeout + handshake_timeout)
         else:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(server, port), timeout=connect_timeout
+                open_probe_connection(server, port), timeout=connect_timeout
             )
         tcp_latency_ms = (time.perf_counter() - connect_start) * 1000
+    except UnsupportedBudgetTransport:
+        raise
     except Exception as exc:
         return failed(_connection_failure_reason(exc))
     try:

@@ -9,10 +9,13 @@ from typing import List
 
 import httpx
 
+from collector.budget_order import collect_groups
 from collector.health import SourceHealth, quality_counts, source_identity
 from collector.provenance import merge_groups
 from collector.sources import parse_json_feed, parse_text_blob
 from config.loader import AppConfig, SourceConfig
+from utils.budget_http import FeedClient, UnsupportedBudgetTransport
+from utils.data_budget import FeedBudgetLimit, current_budget, standalone_collection
 from utils.models import Proxy
 
 logger = logging.getLogger("mtselector.collector")
@@ -47,7 +50,8 @@ class Collector:
             )
             report["quality_attribution"] = "all_memberships_non_additive"
             seen.add(identity)
-        self.health.record_quality(self._enabled_sources, counts)
+        measured = [s for s in self._enabled_sources if counts[source_identity(s)]["checked"]]
+        self.health.record_quality(measured if current_budget() else self._enabled_sources, counts)
         return self.source_reports
 
     async def _fetch_url(self, client: httpx.AsyncClient, url: str) -> str:
@@ -96,6 +100,8 @@ class Collector:
                 proxies = parse_json_feed(text, source.name)
             else:
                 proxies = parse_text_blob(text, source.name)
+        except (FeedBudgetLimit, UnsupportedBudgetTransport):
+            raise
         except Exception as exc:  # noqa: BLE001 - a bad source must not kill the whole run
             # HTTP exception text may contain private feed credentials in its URL.
             detail = type(exc).__name__
@@ -112,6 +118,7 @@ class Collector:
             report.update(status="ok" if proxies else "empty", count=len(proxies))
         return proxies
 
+    @standalone_collection
     async def collect_async(self) -> List[Proxy]:
         self.source_reports = []
         self._source_by_proxy = {}
@@ -125,21 +132,26 @@ class Collector:
         semaphore = asyncio.Semaphore(MAX_SOURCE_REQUESTS)
         reports = [{"name": source.name, "status": "empty", "count": 0} for source in enabled]
 
-        async with httpx.AsyncClient(
-            headers={"User-Agent": "Revmamad/3.0 (MTProto proxy collector)"}
-        ) as client:
+        async with FeedClient("Revmamad/3.0 (MTProto proxy collector)") as client:
 
-            async def fetch(source: SourceConfig, report: dict) -> List[Proxy]:
+            async def fetch(index):
+                source, report = enabled[index], reports[index]
                 cooldown = self.health.cooldown_report(source)
                 if cooldown is not None:
                     report.update(cooldown)
                     return []
                 async with semaphore:
-                    return await self._fetch_source(client, source, report)
+                    try:
+                        return await self._fetch_source(client, source, report)
+                    except FeedBudgetLimit:
+                        report.update(status="budget_partial", count=0)
+                        return []
 
-            results = await asyncio.gather(
-                *(fetch(source, report) for source, report in zip(enabled, reports))
-            )
+            def skipped(index):
+                reports[index].update(status="budget_skipped", count=0)
+                return []
+
+            results = await collect_groups(enabled, self.health, fetch, skipped)
 
         # Publish only a completed collection, in config order regardless of
         # completion timing. Cancellation keeps incomplete reports unpublished.

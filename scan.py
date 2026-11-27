@@ -196,12 +196,19 @@ def run_scan(
     config: AppConfig, mode: str = "mtproto", limit: int | None = None, export: bool = True
 ) -> ScanOutcome:
     from contextlib import nullcontext
+    from copy import copy
 
+    from utils.data_budget import scan_budget
     from utils.process_lock import OutputRootLock
+    from utils.scan_control import ScanController
 
     # Benchmarks are explicitly non-persistent and must not create output state.
     with OutputRootLock(config.output.folder) if export else nullcontext():
-        return _run_scan_owned(config, mode, limit, export)
+        invocation = copy(config)
+        controller = getattr(config, "_scan_controller", None) or ScanController()
+        invocation._scan_controller = controller
+        with scan_budget(config.scan.data_budget_bytes, controller):
+            return _run_scan_owned(invocation, mode, limit, export)
 
 
 def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: bool) -> ScanOutcome:
@@ -549,9 +556,13 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         results = rank(score_all(results, config.scoring))
     else:
         results = []
+    source_limited = any(
+        row.get("status") in {"budget_skipped", "budget_partial"} for row in collector.source_reports
+    )
+    partial = interrupted or source_limited
     for result in results:
         result.proof_max_age_seconds = config.output.proof_max_age_minutes * 60
-        result.provisional = bool(interrupted)
+        result.provisional = partial
     output_cfg = replace(config.output, folder=str(folder))
     # Filtering does not need to create an output directory in benchmark-only runs.
     eligible = eligible_results(results, output_cfg)
@@ -572,7 +583,7 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         "started_at": context["started_at"],
         "completed_at": _now(),
         "requested_count": limit,
-        "interrupted": interrupted,
+        "interrupted": partial,
         "retry_count": config.testing.retries,
         "verification_profile": profile,
         "transport_reachable": reachable,
@@ -594,8 +605,8 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         strategy="staged" if staged else "single",
         network=config.scan.network,
         resumed=bool(restored),
-        stage="stopped" if interrupted else "complete",
-        provisional=bool(interrupted),
+        stage="stopped" if partial else "complete",
+        provisional=partial,
         interrupted_stage=(
             ("collection" if collection_timed_out else stage_summary.get("stage")) if interrupted else None
         ),
@@ -615,6 +626,18 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         or ("budget" if generic_summary.get("budget_exhausted") else "user" if interrupted else None),
         resume_refresh=refresh_stats,
     )
+    from utils.data_budget import current_budget
+
+    byte_budget = current_budget()
+    if source_limited:
+        summary.update(collection_complete=False, coverage_limited=True)
+        if not interrupted:
+            summary.update(stop_reason="feed_data_budget", interrupted_stage="collection")
+    if byte_budget is not None:
+        usage = byte_budget.summary()
+        summary["data_budget"] = usage
+        if usage["probe_limited"] or usage["feed_limited"]:
+            summary.update(budget_exhausted=True, coverage_limited=True)
     for field in (
         "configured_workers",
         "effective_workers",
@@ -679,7 +702,7 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
 
         exporter = exporter_type(output_cfg)
         # Preserve the last full generation while publishing useful stopped scans.
-        if interrupted and not (folder / "completed_snapshot.json").exists():
+        if partial and not (folder / "completed_snapshot.json").exists():
             previous_path = folder / "snapshot.json"
             if previous_path.exists():
                 try:
@@ -732,7 +755,7 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
             if 10 not in output_cfg.top_sizes:
                 exporter.export_top_n(eligible, 10)
             readable = exporter.export_best_n_readable(eligible, n=10)
-            if interrupted:
+            if partial:
                 exporter._write(
                     "best10_links.txt",
                     "Stopped scan / partial results\n"
@@ -765,8 +788,9 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         }
         encoded = json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False)
         exporter._write("snapshot.json", encoded)
-        if not interrupted:
+        if not partial:
             exporter._write("completed_snapshot.json", encoded)
+        if not interrupted:
             if store is not None:
                 try:
                     store.complete()

@@ -293,9 +293,7 @@ def test_existing_incomplete_runtime_has_a_safe_separate_recovery_instruction(of
     assert run.result.returncode == 1
     assert "base Python dependencies" in run.result.stderr
     assert "REVMAMAD_DIR=" in run.result.stderr and ".recovery-2" in run.result.stderr
-    assert (
-        "https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v4/install.sh" in run.result.stderr
-    )
+    assert "https://raw.githubusercontent.com/matinmt3/proxycl/main/install.sh" in run.result.stderr
     assert not run.calls("git", "clone") and not run.calls("python", "-m")
     assert not run.calls("pkg", "update") and not run.calls("pkg", "install")
     assert not run.calls("python", "launcher.py")

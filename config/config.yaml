@@ -39,6 +39,7 @@ scan:
   source_failure_threshold: 3
   source_cooldown_minutes: 30
   adaptive_workers: true
+  data_budget_bytes: null  # Optional per-invocation application-stream cap (feeds and probes).
   time_budget_seconds: null  # CLI --minutes 3, 10 or 20; null keeps ALL unbounded
   finalist_reserve_fraction: 0.4
   refresh_stale_on_resume: true  # preserve candidate pool, rerun expired proof

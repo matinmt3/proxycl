@@ -24,6 +24,9 @@ let controlToken = null;
 let controlJob = null;
 let controlBusy = false;
 let controlInitialized = false;
+let choiceJob = null;
+let choiceRequest = 0;
+const compareSelection = new Set();
 const count = value => Number.isInteger(value) && value >= 0 ? value.toLocaleString() : "—";
 const percentage = value => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 const stages = {prefilter: "بررسی اولیهٔ دسترسی", baseline: "آزمون پایهٔ جلسهٔ تلگرام", finalists: "بازآزمایی پایدار نامزدهای نهایی", testing: "آزمون پروکسی‌ها", complete: "آزمون کامل شد", stopped: "آزمون متوقف شد"};
@@ -45,6 +48,11 @@ function renderControl() {
   byId("control-stop").disabled = !controlToken || controlBusy || !active || !scoped || controlJob.state === "stopping";
   byId("control-state").textContent = controlJob ? `${modeLabels[controlJob.mode] || "آزمون"} · ${controlJob.network} · ${{running: "در حال اجرا", stopping: "در حال ذخیره", stopped: "متوقف", complete: "کامل", failed: "ناموفق"}[controlJob.state]}` : "آماده";
   byId("control-count-field").hidden = byId("control-scope").value !== "count";
+  byId("quick-panel").hidden = mode === "web";
+  byId("control-quick-open").disabled = !controlToken || controlBusy || active || mode === "web";
+  byId("compare-choices").disabled = !controlToken || controlBusy || active || mode === "web";
+  byId("compare-choices").textContent = compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
+  renderChoice();
 }
 
 async function refreshControl() {
@@ -89,6 +97,14 @@ function controlPayload(action) {
   const value = byId("control-network").value.trim().toLowerCase();
   if (!/^[a-z0-9_-]{1,32}$/.test(value) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(value)) throw new Error("نام شبکه باید ۱ تا ۳۲ حرف انگلیسی، عدد، خط تیره یا زیرخط باشد.");
   const payload = {action, mode, network: value};
+  if (action === "start" || action === "resume") {
+    const input = byId("control-data-mib");
+    const mib = input.value.trim();
+    if (input.validity?.badInput || (mib && (!/^\d+$/.test(mib) || Number(mib) < 1 || !Number.isSafeInteger(Number(mib) * 1048576)))) throw new Error("سقف داده باید عدد صحیح مثبت بر حسب MiB باشد.");
+    if (mib) payload.data_mib = Number(mib);
+  }
+  if (["quick-open", "compare"].includes(action)) payload.goal = byId("choice-goal").value;
+  if (action === "compare" && compareSelection.size) payload.candidate_ids = [...compareSelection];
   if (action === "start") {
     const scope = byId("control-scope").value;
     if (scope === "count") {
@@ -108,6 +124,9 @@ async function sendControl(action) {
   try { payload = controlPayload(action); }
   catch (error) { controlFeedback(error.message, true); return; }
   controlBusy = true;
+  const isChoice = ["quick-open", "compare"].includes(action);
+  const ticket = ++choiceRequest;
+  choiceJob = null;
   const pending = new AbortController();
   const timeout = setTimeout(() => pending.abort(), 10000);
   renderControl();
@@ -116,6 +135,8 @@ async function sendControl(action) {
     const response = await fetch("/api/control", {method: "POST", credentials: "same-origin", cache: "no-store", signal: pending.signal, headers: {"Content-Type": "application/json", "X-Revmamad-Token": controlToken}, body: JSON.stringify(payload)});
     const result = await response.json();
     if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "درخواست آزمون پذیرفته نشد.");
+    if (ticket !== choiceRequest) { await refreshControl(); return; }
+    if (isChoice) choiceJob = result.job?.id || result.id;
     networkScoped = true;
     networkChangedByUser = true;
     if (network !== payload.network) { network = payload.network; snapshots.clear(); }
@@ -382,6 +403,19 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
     copy.addEventListener("click", () => { if (evidenceActionable(proxy)) copyText(mode === "webproxy" ? proxy.web_link : shareConnection(connection), copy); else { status("اعتبار این نتیجه تمام شده؛ دوباره آزمون بگیرید.", true); render(snapshots.get(mode), true); } });
     actions.append(copy);
     if (controlToken) {
+      if (strict && state === "fresh" && /^[0-9a-f]{64}$/.test(proxy.candidate_id)) {
+        const select = node("button", "برای مقایسه", "button quiet");
+        select.type = "button";
+        const mark = () => select.setAttribute("aria-pressed", String(compareSelection.has(proxy.candidate_id)));
+        mark();
+        select.addEventListener("click", () => {
+          if (compareSelection.has(proxy.candidate_id)) compareSelection.delete(proxy.candidate_id);
+          else if (compareSelection.size < 3) compareSelection.add(proxy.candidate_id);
+          else { controlFeedback("حداکثر سه اتصال را برای مقایسه انتخاب کنید.", true); return; }
+          ++choiceRequest; choiceJob = null; mark(); renderControl();
+        });
+        actions.append(select);
+      }
       const favourite = node("button", "افزودن به علاقه‌مندی", "button quiet");
       favourite.type = "button";
       favourite.addEventListener("click", () => libraryAction({action: "favourite_add", mode, network, rank: proxy.rank, candidate_id: proxy.candidate_id}));
@@ -495,6 +529,9 @@ function render(current, force = false) {
     byId("freshness").textContent = minutes < 1 ? "تازه کامل شد" : minutes < 60 ? `${minutes} دقیقه پیش` : `${Math.floor(minutes / 60)} ساعت پیش`;
     byId("freshness").className = minutes >= 60 ? "pill warning" : "pill neutral";
     byId("scan-meta").textContent = `درخواست: ${summary.requested_count == null ? "ALL" : count(summary.requested_count)} · جمع‌آوری: ${count(summary.collected)} · واجد شرایط: ${count(summary.eligible)} · آزموده‌نشده: ${count(summary.skipped ?? (summary.selected - summary.tested))}${mode !== "web" ? ` · دسترسی اولیه: ${count(summary.transport_reachable)}` : ""}`;
+    const usage = summary.data_budget;
+    if (usage?.scope === "application_stream_bytes")
+      byId("scan-meta").textContent += ` · مصرف برنامه ${count(usage.used_bytes)} از ${count(usage.limit_bytes)} بایت (منابع ${count(usage.feed_bytes)}، آزمون ${count(usage.probe_bytes)})`;
   } else {
     byId("scan-time").textContent = current.state === "legacy" ? "زمان نامشخص · نتایج قدیمی" : "اسکن کاملی موجود نیست";
     byId("scan-time").removeAttribute("datetime");
@@ -577,6 +614,7 @@ async function refresh(force = true) {
 
 function selectMode(next, focus = false) {
   if (!modes.includes(next)) return;
+  if (next !== mode) resetChoices();
   mode = next;
   renderedIdentity = "";
   for (const value of visibleModes) {
@@ -645,6 +683,7 @@ byId("control-network").addEventListener("change", () => {
   try {
     const selected = controlPayload("recheck").network;
     if (selected !== network) {
+      resetChoices();
       network = selected;
       networkScoped = true;
       networkChangedByUser = true;
@@ -656,6 +695,53 @@ byId("control-network").addEventListener("change", () => {
     renderControl();
   } catch (error) { controlFeedback(error.message, true); }
 });
+byId("control-quick-open").addEventListener("click", () => sendControl("quick-open"));
+byId("choice-goal").addEventListener("change", () => {
+  ++choiceRequest; choiceJob = null; renderControl();
+});
+byId("compare-choices").addEventListener("click", () => sendControl("compare"));
+
+function resetChoices() {
+  ++choiceRequest; compareSelection.clear(); choiceJob = null;
+}
+
+function renderChoice() {
+  const target = byId("choice-result");
+  target.replaceChildren();
+  if (!choiceJob || controlJob?.id !== choiceJob || controlJob.state !== "complete") return;
+  const checked = controlJob.action === "quick-open";
+  if (!checked && controlJob.action !== "compare") return;
+  const result = controlJob.choice;
+  if (!result || result.mode !== mode || result.network !== network || result.goal !== byId("choice-goal").value || !Array.isArray(result.choices)) return;
+  const choices = result.choices.filter(r => r && Number.isFinite(r.tested_at) && r.tested_at * 1000 <= Date.now() && Number.isFinite(r.expires_at) && r.expires_at * 1000 > Date.now()).slice(0, 3);
+  if (!choices.length) {
+    target.textContent = result.status === "no_fresh_media" ? "دو دور دانلود موفق و تازه برای این شبکه ثبت نشده است." : "اتصال تأییدشدهٔ تازه‌ای برای این انتخاب در دسترس نیست. یک اسکن جدید اجرا کنید.";
+    return;
+  }
+  for (const [index, row] of choices.entries()) {
+    const item = node("div", "", "library-row");
+    item.append(node("b", `${index + 1}. ${row.server}:${row.port}`, "endpoint"));
+    item.append(node("span", `تأخیر صدک ۹۵ برابر ${row.p95_ms} ms · نوسان ${row.jitter_ms} ms · ${row.successes}/${row.attempts} اتصال موفق`));
+    item.append(node("span", `شبکهٔ ${result.network} · آزمون ${new Date(row.tested_at * 1000).toLocaleTimeString("fa-IR")} · معتبر تا ${new Date(row.expires_at * 1000).toLocaleTimeString("fa-IR")}`));
+    if (result.goal === "download") item.append(node("span", `${row.median_mbps} Mbps · ${row.stalls} توقف · اولین بایت ${row.median_ttfb_ms} ms${row.short_sample ? " · نمونهٔ کوتاه" : ""}`));
+    const proof = row.proof;
+    if (checked && proof && proof.candidate_id === row.candidate_id && proof.server === row.server && proof.port === row.port && evidenceState(proof) === "fresh" && typeof row.link === "string") {
+      const expected = mode === "webproxy" ? safeWebProxyConnection(proof, "telegram_session", proof.web_link) : safeConnection(proof);
+      if (expected && expected === row.link) {
+        const link = node("a", index ? "باز کردن جایگزین در تلگرام" : "باز کردن در تلگرام", "button primary");
+        link.href = mode === "webproxy" ? safeConnection(proof) || expected : shareConnection(expected);
+        link.rel = "noreferrer";
+        link.addEventListener("click", event => {
+          if (row.tested_at * 1000 > Date.now() || row.expires_at * 1000 <= Date.now() || proof.evidence_expires_at * 1000 <= Date.now() || controlJob?.choice !== result || controlJob?.id !== choiceJob || result.mode !== mode || result.network !== network || result.goal !== byId("choice-goal").value) {
+            event.preventDefault(); renderChoice();
+          }
+        });
+        item.append(link);
+      }
+    }
+    target.append(item);
+  }
+}
 document.addEventListener("visibilitychange", () => {
   clearTimeout(pollTimer);
   if (document.hidden) { if (activeRequest) activeRequest.abort(); }

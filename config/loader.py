@@ -124,6 +124,7 @@ class ScanConfig:
     time_budget_seconds: float | None = None
     finalist_reserve_fraction: float = 0.4
     refresh_stale_on_resume: bool = True
+    data_budget_bytes: int | None = None
 
     def validate(self):
         if self.strategy not in ("staged", "single"):
@@ -173,6 +174,10 @@ class ScanConfig:
                 raise ValueError(f"scan.{name} must be between {minimum} and {maximum}")
         if self.resume and not self.checkpoint_enabled:
             raise ValueError("scan.resume requires checkpoint_enabled")
+        if self.data_budget_bytes is not None and (
+            type(self.data_budget_bytes) is not int or not 1 <= self.data_budget_bytes <= 2**53 - 1
+        ):
+            raise ValueError("scan.data_budget_bytes must be a positive safe integer or null")
         if self.time_budget_seconds is not None:
             budget = _number(self.time_budget_seconds, "scan.time_budget_seconds")
             if not 0.05 <= budget <= 86400:

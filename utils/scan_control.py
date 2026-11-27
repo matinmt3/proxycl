@@ -59,7 +59,7 @@ class ScanController:
         return self._reason
 
     def request_stop(self, reason: str = "user") -> None:
-        if reason not in {"user", "budget", "shutdown"}:
+        if reason not in {"user", "budget", "shutdown", "data_budget"}:
             raise ValueError("Unknown scan stop reason")
         with self._lock:
             if not self._event.is_set():

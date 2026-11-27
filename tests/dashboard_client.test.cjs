@@ -61,6 +61,51 @@ function allText(element) {
   return [element.textContent || "", ...element.children.map(allText)].join(" ");
 }
 
+test("choice controls send scope and selected IDs, separate from the new scan byte cap", () => {
+  const {context, element} = client();
+  element("control-network").value = "home";
+  element("control-scope").value = "all";
+  element("choice-goal").value = "download";
+  element("control-data-mib").value = "12";
+  assert.equal(vm.runInContext("controlPayload('start').data_mib", context), 12);
+  assert.equal(vm.runInContext("controlPayload('resume').data_mib", context), 12);
+  assert.equal(vm.runInContext("controlPayload('quick-open').data_mib", context), undefined);
+  vm.runInContext("compareSelection.add('a'.repeat(64))", context);
+  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(controlPayload('compare'))", context)),
+    {action: "compare", mode: "mtproto", network:"home", goal:"download", candidate_ids:["a".repeat(64)]});
+  element("control-data-mib").value = "8589934592";
+  assert.throws(() => vm.runInContext("controlPayload('start')", context), /MiB/);
+});
+
+test("quick link requires this job, matching endpoint and fresh proof at click time", () => {
+  const {context, element} = client();
+  const proof = strongRow({candidate_id:"a".repeat(64), provisional:false, evidence_status:"fresh"});
+  const now = Date.now() / 1000;
+  const entry = {candidate_id:proof.candidate_id, server:proof.server, port:443, link:proof.tg_link,
+                 tested_at:now - 2, expires_at:now + 60, proof};
+  context.job = {id:"one", state:"complete", action:"quick-open", choice:{mode:"mtproto", goal:"message", network:"home", choices:[entry]}};
+  element("choice-goal").value = "message";
+  vm.runInContext("network='home'; choiceJob='one'; controlJob=job; renderChoice()", context);
+  const actions = () => element("choice-result").children.flatMap(row => row.children.filter(child => child.href));
+  const first = actions()[0];
+  assert.ok(first?.href);
+  let blocked = false;
+  vm.runInContext("resetChoices(); network='mobile'", context);
+  first.listeners.click({preventDefault() {blocked=true;}});
+  assert.equal(blocked, true);
+  assert.equal(actions().length, 0);
+  vm.runInContext("network='home'; choiceJob='one'; renderChoice()", context);
+  const second = actions()[0];
+  entry.expires_at = now - 1;
+  blocked = false;
+  second.listeners.click({preventDefault() {blocked=true;}});
+  assert.equal(blocked, true);
+  entry.expires_at = now + 60;
+  entry.link = proof.tg_link.replace("proxy.example", "other.example");
+  vm.runInContext("renderChoice()", context);
+  assert.equal(actions().length, 0);
+});
+
 function webRow(path = "base/path", dd = false) {
   const inner = (dd ? "dd" : "") + "00112233445566778899aabbccddeeff";
   const server = "relay.example" + (path ? "/" + path : "");

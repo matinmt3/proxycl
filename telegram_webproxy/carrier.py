@@ -35,6 +35,8 @@ from telegram_webproxy.frames import (
     encode,
 )
 from telegram_webproxy.models import TelegramWebProxy
+from utils.budget_http import metered_client
+from utils.data_budget import current_budget, open_probe_connection
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 _LITERAL = r'"(?:[^"\\\r\n]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"'
@@ -79,7 +81,7 @@ class _WebSocket:
 
     @classmethod
     async def connect(cls, proxy: TelegramWebProxy, protocol: str):
-        reader, writer = await asyncio.open_connection(
+        reader, writer = await open_probe_connection(
             proxy.hostname, 443, ssl=ssl.create_default_context(), server_hostname=proxy.hostname, limit=16384
         )
         try:
@@ -245,7 +247,9 @@ class WebProxyCarrier:
 
     def __init__(self, proxy: TelegramWebProxy):
         self.proxy = proxy
-        self.client = httpx.AsyncClient(verify=True, trust_env=False, timeout=35, follow_redirects=False)
+        self.client = metered_client(
+            httpx.AsyncClient(verify=True, trust_env=False, timeout=35, follow_redirects=False), "probe"
+        )
         self.reader = _Reader(self)
         self.writer = _Writer(self)
         self.mode, self.token, self.ws = "", "", None
@@ -475,7 +479,7 @@ class WebProxyCarrier:
                     if task is not asyncio.current_task():
                         task.cancel()
                 await asyncio.gather(*self.tasks, return_exceptions=True)
-                if self.token:
+                if self.token and not (current_budget() and current_budget().controller.stop_requested):
                     with contextlib.suppress(Exception):
                         await asyncio.wait_for(
                             self._request(
@@ -483,16 +487,18 @@ class WebProxyCarrier:
                             ),
                             0.2,
                         )
-                if self.ws is not None:
-                    await self.ws.close()
         except TimeoutError:
             pass
         finally:
             try:
+                # A stop can interrupt the DELETE. Always close the separate
+                # WebSocket, including when the last bytes were spent on DELETE.
+                if self.ws is not None:
+                    await self.ws.close()
+            finally:
                 with contextlib.suppress(Exception):
                     async with asyncio.timeout(0.5):
                         await self.client.aclose()
-            finally:
                 if not self.reader.at_eof():
                     self.reader.feed_eof()
 

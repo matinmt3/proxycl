@@ -57,10 +57,23 @@
           <div class="field"><label for="control-network">نام شبکه</label><input id="control-network" value="default" maxlength="32" pattern="[A-Za-z0-9_-]{1,32}" autocomplete="off" spellcheck="false" aria-describedby="network-help"><small id="network-help" class="muted">نام دلخواه شما، مانند wifi یا mobile.</small></div>
           <div class="field"><label for="control-scope">مقدار آزمون</label><select id="control-scope"><option value="all">ALL · همهٔ پروکسی‌ها</option><option value="count">تعداد دلخواه</option><option value="3">۳ دقیقه</option><option value="10">۱۰ دقیقه</option><option value="20">۲۰ دقیقه</option></select></div>
           <div class="field" id="control-count-field" hidden><label for="control-count">پروکسی برای آزمون</label><input id="control-count" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="100"></div>
+          <div class="field"><label for="control-data-mib">سقف دادهٔ شروع یا ادامه (MiB)</label><input id="control-data-mib" type="number" min="1" max="8589934591" step="1" inputmode="numeric" placeholder="طبق تنظیمات"><small class="muted">مصرف برنامه در همین اجرا، بدون سربار شبکه</small></div>
           <div class="field"><label for="control-resume-kind">ادامهٔ ذخیره‌شده</label><select id="control-resume-kind"><option value="best10">اسکن</option><option value="recheck">بازآزمایی</option></select></div>
         </div>
         <div class="control-actions"><button id="control-start" class="button primary" type="button">شروع آزمون</button><button id="control-stop" class="button danger" type="button" disabled>توقف و ذخیره</button><button id="control-resume" class="button quiet" type="button">ادامهٔ ذخیره‌شده</button><button id="control-recheck" class="button quiet" type="button">بازآزمایی بهترین‌ها</button></div>
         <p id="control-feedback" class="control-feedback" role="status" aria-live="polite" aria-atomic="true">کنترل‌ها فقط در نشانی محلی همین دستگاه در دسترس هستند.</p>
+        <div id="quick-panel">
+          <h3>انتخاب برای تلگرام</h3>
+          <div class="control-fields">
+            <div class="field"><label for="choice-goal">کاربرد اتصال</label><select id="choice-goal"><option value="message">پاسخ‌گویی به پیام</option><option value="download">دانلود مدیا</option></select></div>
+          </div>
+          <p class="measurement-note">تا سه اتصال تازهٔ همین شبکه را مقایسه کنید. برای انتخاب دستی، دکمهٔ مقایسه روی کارت نتایج را بزنید. بازآزمایی سریع، سه گزینهٔ برتر کاربرد انتخابی را دوباره در تلگرام می‌سنجد.</p>
+          <div class="control-actions">
+            <button id="compare-choices" type="button" class="button quiet">مقایسهٔ سه اتصال</button>
+            <button id="control-quick-open" type="button" class="button primary">بازآزمایی و دریافت لینک</button>
+          </div>
+          <div id="choice-result" class="source-list" role="status" aria-live="polite"></div>
+        </div>
       </section>
 
       <div class="snapshot-info">

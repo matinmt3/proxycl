@@ -60,6 +60,41 @@ def test_controller_copies_config_passes_bounded_options_and_saves_before_stoppe
         controller.close()
 
 
+@pytest.mark.parametrize("action", ["start", "resume"])
+def test_explicit_application_budget_only_applies_to_requested_job(action):
+    cfg = AppConfig.load()
+    cfg.scan.data_budget_bytes = 1024
+    received = []
+    controller = ScanController(cfg, lambda prepared, *args: received.append(prepared.scan.data_budget_bytes))
+    try:
+        controller.request({"action": action, "data_mib": 2})
+        wait_for(lambda: controller.status()["job"]["state"] == "complete")
+        assert received == [2 * 1048576] and cfg.scan.data_budget_bytes == 1024
+    finally:
+        controller.close()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"action": "compare", "data_mib": 1},
+        {"action": "start", "data_mib": True},
+        {"action": "resume", "data_mib": 2**33},
+        {"action": "quick-open", "mode": "web"},
+        {"action": "compare", "candidate_ids": []},
+        {"action": "start", "goal": "download"},
+    ],
+)
+def test_invalid_choice_and_budget_rejected_before_worker(body):
+    controller = ScanController(AppConfig.load(), lambda *args: pytest.fail("unexpected worker"))
+    try:
+        with pytest.raises(ControlError):
+            controller.request(body)
+        assert controller.status()["job"] is None
+    finally:
+        controller.close()
+
+
 def test_resume_has_explicit_scan_or_recheck_target_and_errors_are_private():
     received = []
 

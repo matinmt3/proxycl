@@ -436,6 +436,12 @@ class StagedTester:
         self._wire_results[key] = serialize_result(result)
         await self._notify()
 
+    def _choice_round(self, proxies, round_number):
+        order = list(proxies)
+        random.Random(self._round_seed).shuffle(order)
+        offset = round_number % len(order) if order else 0
+        return order[offset:] + order[:offset]
+
     async def _run_baseline(self) -> None:
         async def test(proxy):
             key = proxy.key()
@@ -451,12 +457,25 @@ class StagedTester:
             and proxy.key() not in self._baseline_completed
         ]
         try:
-            await self._pool(
-                proxies,
-                mtproto_worker_count(self.config.testing, len(proxies)),
-                test,
-                deadline=self._baseline_deadline,
-            )
+            if getattr(self.config, "_scan_command", None) in ("compare", "quick-open"):
+
+                async def one_attempt(proxy):
+                    await self._strict_attempt(proxy, finalist=False)
+
+                for round_number in range(self.config.testing.retries):
+                    await self._pool(
+                        self._choice_round(proxies, round_number),
+                        1,
+                        one_attempt,
+                        deadline=self._baseline_deadline,
+                    )
+            else:
+                await self._pool(
+                    proxies,
+                    mtproto_worker_count(self.config.testing, len(proxies)),
+                    test,
+                    deadline=self._baseline_deadline,
+                )
         except ScanStopped as exc:
             if exc.reason != "budget":
                 raise
@@ -503,7 +522,8 @@ class StagedTester:
             min(scan.finalist_workers, self.config.testing.mtproto_workers, self.config.testing.workers),
             len(proxies),
         )
-        if self.config.scoring.policy == "v2-experimental":
+        compare = getattr(self.config, "_scan_command", None) in ("compare", "quick-open")
+        if compare or self.config.scoring.policy == "v2-experimental":
             # Barrier between rounds: no fast endpoint can finish all reconnects
             # before a slow endpoint has had its next turn. The seed is saved so
             # a stopped round keeps the same admission order after resume.
@@ -513,8 +533,11 @@ class StagedTester:
                 await self._strict_attempt(proxy, finalist=True)
 
             for round_number in range(scan.finalist_retries):
-                order = list(proxies)
-                random.Random(self._round_seed + round_number).shuffle(order)
+                if compare:
+                    order = self._choice_round(proxies, round_number)
+                else:
+                    order = list(proxies)
+                    random.Random(self._round_seed + round_number).shuffle(order)
                 pending = [proxy for proxy in order if self._finalist_attempts[proxy.key()] <= round_number]
                 await self._pool(pending, workers, one_round, deadline=self._deadline)
             return

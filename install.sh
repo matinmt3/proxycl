@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# REVMAMAD v4 release candidate - staged updates preserve the previous runtime.
+# REVMAMAD development preview - staged updates preserve the previous runtime.
 # Use bash <(curl -fsSL <raw-install-url>) to keep keyboard input available.
 
 set -euo pipefail
@@ -69,8 +69,8 @@ if "$EXISTING_CHECKOUT"; then
         done
         printf '\n[x] Existing installation base Python dependencies could not load. Its files and runtime were preserved.\n' >&2
         printf 'Use a separate recovery installation; the existing folder is not overwritten:\n' >&2
-        if [[ "${REPO_URL%.git}" == "https://github.com/matinmt3/proxycl" ]]; then
-            printf '    REVMAMAD_BRANCH=%q REVMAMAD_DIR=%q bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v4/install.sh)\n' "$REPO_BRANCH" "$RECOVERY_DIR" >&2
+        if [[ "${REPO_URL%.git}" == "https://github.com/matinmt3/proxycl" && "$REPO_BRANCH" =~ ^[a-zA-Z0-9._/-]+$ ]]; then
+            printf '    REVMAMAD_BRANCH=%q REVMAMAD_DIR=%q bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/%s/install.sh)\n' "$REPO_BRANCH" "$RECOVERY_DIR" "$REPO_BRANCH" >&2
         else
             printf 'Rerun your original installer command with REVMAMAD_DIR=%q, keeping its repository and branch overrides.\n' "$RECOVERY_DIR" >&2
         fi

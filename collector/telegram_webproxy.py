@@ -9,6 +9,8 @@ import httpx
 from collector.collector import Collector
 from collector.health import SourceHealth
 from telegram_webproxy.parser import extract_links
+from utils.budget_http import UnsupportedBudgetTransport
+from utils.data_budget import FeedBudgetLimit
 
 logger = logging.getLogger("mtselector.collector.webproxy")
 
@@ -54,6 +56,8 @@ class TelegramWebCollector(Collector):
             if report is not None:
                 report["fetched"] = True
             candidates = parse_feed(text, source.name)
+        except (FeedBudgetLimit, UnsupportedBudgetTransport):
+            raise
         except Exception as exc:
             detail = type(exc).__name__
             if isinstance(exc, httpx.HTTPStatusError):

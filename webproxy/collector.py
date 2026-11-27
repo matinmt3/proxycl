@@ -7,8 +7,11 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from collector.budget_order import collect_groups
 from collector.health import SourceHealth, quality_counts, source_identity
 from collector.provenance import merge_groups
+from utils.budget_http import FeedClient, UnsupportedBudgetTransport
+from utils.data_budget import FeedBudgetLimit, current_budget, standalone_collection
 from webproxy.models import WebProxy
 from webproxy.sources import parse_json_feed, parse_text_blob
 
@@ -47,7 +50,8 @@ class WebCollector:
             )
             report["quality_attribution"] = "all_memberships_non_additive"
             seen.add(identity)
-        self.health.record_quality(self._enabled_sources, counts)
+        measured = [s for s in self._enabled_sources if counts[source_identity(s)]["checked"]]
+        self.health.record_quality(measured if current_budget() else self._enabled_sources, counts)
         return self.source_reports
 
     async def _fetch_url(self, client, url: str) -> str:
@@ -71,6 +75,7 @@ class WebCollector:
 
         return await asyncio.to_thread(read)
 
+    @standalone_collection
     async def collect_async(self) -> list[WebProxy]:
         import httpx
 
@@ -80,9 +85,10 @@ class WebCollector:
         self._source_by_proxy = {}
         self._collection_completed = False
         semaphore = asyncio.Semaphore(MAX_SOURCE_REQUESTS)
-        async with httpx.AsyncClient(headers={"User-Agent": "Revmamad/3.0 (Web proxy collector)"}) as client:
+        async with FeedClient("Revmamad/3.0 (Web proxy collector)") as client:
 
-            async def fetch(source):
+            async def fetch(index):
+                source = enabled[index]
                 cooldown = self.health.cooldown_report(source)
                 if cooldown is not None:
                     return [], cooldown
@@ -111,6 +117,10 @@ class WebCollector:
                             "count": len(proxies),
                             "fetched": True,
                         }
+                    except FeedBudgetLimit:
+                        return [], {"name": source.name, "count": 0, "status": "budget_partial"}
+                    except UnsupportedBudgetTransport:
+                        raise
                     except Exception as exc:
                         detail = type(exc).__name__
                         if isinstance(exc, httpx.HTTPStatusError):
@@ -125,7 +135,10 @@ class WebCollector:
                             "_health_network_error": isinstance(exc, (httpx.HTTPError, OSError)),
                         }
 
-            groups = await asyncio.gather(*(fetch(source) for source in enabled))
+            def skipped(index):
+                return [], {"name": enabled[index].name, "count": 0, "status": "budget_skipped"}
+
+            groups = await collect_groups(enabled, self.health, fetch, skipped)
         unique = {}
         reports = [report for _, report in groups]
         network_errors = [bool(report.pop("_health_network_error", False)) for report in reports]

@@ -1,6 +1,21 @@
-# REVMAMAD 4.0.0-rc.3 — نسخهٔ آزمایشی
+# REVMAMAD 5.0.0-alpha.1
 
-این نسخه مراحل فنی نقشهٔ راه ۳.۵ تا ۴ را یکپارچه می‌کند: قفل مشترک اسکن‌ها، شواهد دارای انقضا، منابع شخصی و علاقه‌مندی، داشبورد فارسی، آپدیت مرحله‌ای با بازگشت و تست اختیاری مدیا. **نسخهٔ ۴ هنوز پایدار اعلام نشده است.** آزمون گوشی واقعی، دانلود با حساب واقعی و مقایسهٔ رتبه‌بندی در سه روز و دو شبکه همچنان شرط انتشار پایدار هستند. نسخهٔ ۳.۴ آخرین نسخهٔ پایدار باقی می‌ماند.
+این شاخه برای آزمون نسخهٔ ۵ است. در ترموکس نام شبکه را خودتان انتخاب کنید. برای نمونه، پس از یک اسکن موفق روی وای‌فای می‌توانید سه پیشنهاد تازه را دوباره بسنجید و لینک گزینهٔ اول را باز کنید.
+
+```bash
+python main.py best10 --network wifi --count 30 --minutes 5 --data-mib 8
+python main.py quick-open --network wifi --goal message --open
+python main.py compare --network wifi --goal download
+```
+
+سقف مصرف برای هر اجرای اسکن تعیین می‌شود. برنامه بایت‌های خوانده‌شده و نوشتن‌های تحویل‌داده‌شده به جریان برنامه را می‌شمارد. DNS، سربار TCP/TLS و ارسال مجدد شبکه می‌توانند مصرف واقعی گوشی را بیشتر کنند. در هر اجرا حداکثر نیمی از سقف برای دریافت منابع در دسترس است. ادامهٔ اسکن بودجهٔ تازه‌ای می‌گیرد.
+
+اگر اسکن وای‌فای را متوقف کرده‌اید، پس از تغییر اینترنت گوشی، فرمان زیر نامزدهای همان صف را روی دیتای موبایل از ابتدا می‌سنجد. برای توصیهٔ دانلود باید گزارش معتبر دو دور آزمون مدیا هم موجود باشد.
+
+```bash
+python main.py best10 --from-network wifi --network mobile --minutes 5 --data-mib 8
+python main.py field --help
+```
 
 در RC3، اجرای واقعی روی شبیه‌ساز Android 14 و Termux بررسی شده است؛ مشکل Ctrl+C و بازیابی نصب ناقص اصلاح شده‌اند. جزئیات و محدودیت‌های آزمون در [گزارش شبیه‌ساز](docs/ANDROID-EMULATOR.md) آمده است.
 
@@ -8,21 +23,26 @@
 
 Test Telegram server identity, encrypted ping replies and independent reconnects through MTProto proxies. The default scan screens candidates, runs strict sessions, then retests up to twenty finalists for longer before recommending up to ten. Support Telegram WEB relays over certified HTTPS/WSS as an independent fourth mode. Export direct `tg://` links and Telegram HTTPS shares; test HTTP/SOCKS internet proxies separately. Adaptive workers, optional time budgets and local dashboard controls make long scans easier to manage. Stop with Ctrl+C, retain provisional evidence and resume a recent matching scan. Network profiles keep results and history separate.
 
-## Install or update in Termux
+## نصب بستهٔ آزمایشی روی Termux
+
+فایل `REVMAMAD-v5.0.0-alpha.1.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
 
 ```bash
-REVMAMAD_BRANCH=codex/telegram-v4 REVMAMAD_DIR="$HOME/Revmamad-v4" bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v4/install.sh)
+(
+  set -e
+  pkg install -y python python-pip git clang make pkg-config termux-exec
+  cd "$(mktemp -d "$HOME/revmamad-v5.XXXXXX")"
+  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-alpha.1.zip" .
+  cd Revmamad-v5.0.0-alpha.1
+  sha256sum -c --quiet MANIFEST.sha256
+  python -m pip install -r requirements-lite.txt
+  python main.py selftest
+  printf 'Next launch: cd %q && python launcher.py\n' "$PWD"
+  python launcher.py
+)
 ```
 
-If curl is missing, run `pkg install -y curl` first. This RC command uses a separate `~/Revmamad-v4` checkout. The installer installs Python, pip, Git and build tools, installs `requirements-lite.txt`, checks dependencies and opens the menu. Process substitution keeps keyboard input available.
-
-Run the same command to update. Existing tracked edits, another repository or another branch stop the update so your work is preserved. Next time:
-
-```bash
-cd ~/Revmamad-v4 && python launcher.py
-```
-
-Overrides: `REVMAMAD_DIR`, `REVMAMAD_REPO` and `REVMAMAD_BRANCH`. A branch override also requires the same branch in the raw installer URL. Root-layout checkouts support staged updates. An old nested checkout requests a separate installation and preserves its files. Termux manages pip through `python-pip`; see its [official package patch](https://github.com/termux/termux-packages/blob/master/packages/python-pip/install_py_preventing_pip_from_installing.patch).
+برای راه‌اندازی دوباره، فرمان چاپ‌شده در همان ترمینال را اجرا کنید. روش ثبت ساخت برنامه، شرایط گوشی و مشاهدهٔ مستقیم در تلگرام در [راهنمای آزمون میدانی](docs/V5-FIELD-FA.md) آمده است.
 
 ## Menu and commands
 
@@ -41,6 +61,11 @@ Overrides: `REVMAMAD_DIR`, `REVMAMAD_REPO` and `REVMAMAD_BRANCH`. A branch overr
 | 11 | Scan Telegram WEB relays (`tg://webproxy`, HTTPS/WSS carrier) |
 | 12 | Add a WEB share link to the local manual source |
 | 13 | Choose unlimited scans or a time budget in minutes |
+| 14–17 | Diagnostics, personal sources, optional media test and settings |
+| 18 | Recheck up to three recent Telegram candidates |
+| 19 | Compare Telegram candidates for messages or downloads |
+| 20 | Set the per-scan application data allowance |
+| 21 | Test a stopped queue on the currently selected network |
 
 Each scan offers **1 ALL / 2 Custom count / 0 Back**. A custom N limits unique candidates after deduplication and source interleaving; it does not request N successful results. ALL selects the whole collected pool. Default Telegram scans run a transport prefilter on that pool and full strict tests on its passing candidates; `--no-prefilter` applies full strict tests to every selected candidate. Large HTTP/SOCKS collections can take a long time, so start with a small N on a phone. The terminal shows stage, counts, approximate remaining time and failed attempts. Fewer than ten results means fewer passed verification and output filters.
 
@@ -188,7 +213,7 @@ This establishes server-authenticated protocol responsiveness at test time. It d
 
 **HTTP/SOCKS (`web`):** HTTP CONNECT, certificate-verified HTTPS-to-proxy, SOCKS4a or SOCKS5 must reach `https://www.gstatic.com/generate_204` through the proxy, negotiate certificate-verified TLS to that origin and receive HTTP 204. There is no direct connection fallback. Success measures reachability to that origin at scan time. An `https` filename often describes HTTP CONNECT support; an explicit `https://` proxy URI means TLS to the proxy. Certificate checks remain enabled.
 
-All modes use a common ranking order across console, readable links and `top10.json`. Strict Telegram scores use reconnect confidence, encrypted-ping p95 RTT and ping jitter; ties use RTT and endpoint key. Even eight successful connections are a short, correlated sample, not proof of long-term uptime. HTTP/SOCKS retains its existing scoring. Failed or nonqualifying candidates are excluded. Account-authorized media/download testing remains a future feature.
+All modes use a common ranking order across console, readable links and `top10.json`. Strict Telegram scores use reconnect confidence, encrypted-ping p95 RTT and ping jitter; ties use RTT and endpoint key. Even eight successful connections are a short, correlated sample, not proof of long-term uptime. HTTP/SOCKS retains its existing scoring. Failed or nonqualifying candidates are excluded. The optional media-test command records a separate sample from a public test file.
 
 Time-limited scans preserve completed observations, candidate coverage and the full resumable pool. Staged scans reserve the configured budget fraction for finalists and label incomplete coverage **PROVISIONAL**. The absolute deadline includes collection and checkpoint setup; cleanup and final atomic output writes can extend wall-clock exit slightly. A budget does not guarantee that ten candidates will qualify.
 

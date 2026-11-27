@@ -49,10 +49,15 @@ class ScanController:
 
     def status(self):
         with self._lock:
+            job = dict(self._job) if self._job else None
+            if job and "choice" in job:
+                from utils.quick_choice import live_choice
+
+                job["choice"] = live_choice(job["choice"])
             return {
                 "enabled": not self._closed,
                 "network": self._config.scan.network,
-                "job": dict(self._job) if self._job else None,
+                "job": job,
             }
 
     def request(self, body):
@@ -63,12 +68,26 @@ class ScanController:
             "count",
             "minutes",
             "command",
+            "goal",
+            "candidate_ids",
+            "data_mib",
         }:
             raise ControlError("Unknown scan options")
         action = body.get("action")
-        if action not in ("start", "stop", "resume", "recheck", "favourites"):
-            raise ControlError("Choose start, stop, resume or recheck")
+        if action not in ("start", "stop", "resume", "recheck", "favourites", "quick-open", "compare"):
+            raise ControlError("Unknown scan action")
         mode = body.get("mode", "mtproto")
+        goal = body.get("goal", "message")
+        is_choice = action in ("quick-open", "compare")
+        if "goal" in body and not is_choice or "candidate_ids" in body and action != "compare":
+            raise ControlError("Selection options require the corresponding Telegram action")
+        if is_choice:
+            from utils.quick_choice import validate_choices
+
+            try:
+                validate_choices(mode, goal, body.get("candidate_ids"))
+            except ValueError as exc:
+                raise ControlError(str(exc)) from exc
         if mode not in MODES:
             raise ControlError("Unknown proxy mode")
         network = body.get("network", self._config.scan.network)
@@ -82,9 +101,16 @@ class ScanController:
         if limit is not None and (type(limit) is not int or not 1 <= limit <= 1_000_000):
             raise ControlError("Count must be ALL or a whole number from 1 to 1000000")
         minutes = body.get("minutes")
+        data_mib = body.get("data_mib")
+        if "data_mib" in body and (
+            action not in ("start", "resume")
+            or type(data_mib) is not int
+            or not 1 <= data_mib <= (2**53 - 1) // 1048576
+        ):
+            raise ControlError("A start or resume budget must be a positive whole number of MiB")
         if minutes is not None and (type(minutes) is not int or minutes not in (3, 10, 20)):
             raise ControlError("Choose a 3, 10 or 20 minute scan")
-        if action in ("stop", "resume", "recheck", "favourites") and (
+        if action in ("stop", "resume", "recheck", "favourites", "quick-open", "compare") and (
             minutes is not None or limit is not None
         ):
             raise ControlError("Count and time are available for a new scan only")
@@ -109,6 +135,8 @@ class ScanController:
             config = apply_user_sources(copy.deepcopy(self._config))
             config.scan.network = network
             config.scan.resume = action == "resume"
+            if data_mib is not None:
+                config.scan.data_budget_bytes = data_mib * 1048576
             if action == "favourites":
                 from utils.favourites import FavouriteStore
 
@@ -121,6 +149,10 @@ class ScanController:
                 # dashboard was launched with a CLI/config time budget.
                 config.scan.time_budget_seconds = minutes * 60 if minutes is not None else None
             command = "recheck" if action == "recheck" else "best10"
+            if is_choice:
+                command = action
+                config._quick_goal = goal
+                config._compare_ids = body.get("candidate_ids")
             if action == "resume":
                 command = body.get("command", "best10")
             self._stop = threading.Event()
@@ -281,10 +313,15 @@ class ScanController:
 
     def _run(self, config, mode, limit, command, resume, stop_event):
         failed = False
+        choice = None
         try:
             completed = self._execute(config, mode, limit, command, resume, stop_event)
             if completed is False:
                 stop_event.set()
+            elif command in ("quick-open", "compare"):
+                if not isinstance(completed, dict) or not isinstance(completed.get("choices"), list):
+                    raise ValueError("Quick recheck did not return a result")
+                choice = completed
         except (KeyboardInterrupt, asyncio.CancelledError):
             stop_event.set()
         except BaseException as exc:
@@ -295,6 +332,8 @@ class ScanController:
         finally:
             with self._lock:
                 stopped = stop_event.is_set()
+                if choice is not None and not stopped and not failed:
+                    self._job["choice"] = choice
                 self._job.update(
                     state="failed" if failed else "stopped" if stopped else "complete",
                     finished_at=time.time(),

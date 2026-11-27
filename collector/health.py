@@ -107,7 +107,7 @@ class SourceHealth:
                 for name in ("count", "consecutive_failures", "checked", "qualified", "strict_qualified"):
                     number = value.get(name, 0)
                     row[name] = number if type(number) is int and 0 <= number <= 10**12 else 0
-                for name in ("last_checked", "next_retry", "quality_checked_at"):
+                for name in ("last_checked", "next_retry", "quality_checked_at", "budget_attempt_at"):
                     stamp = value.get(name)
                     row[name] = stamp if _finite(stamp) else None
                 status = value.get("status")
@@ -172,6 +172,11 @@ class SourceHealth:
         checked_at = self._clock()
         for source, report, network_error in zip(sources, reports, network_errors):
             key = source_identity(source)
+            if report["status"] == "budget_skipped":
+                continue
+            if report["status"] == "budget_partial":
+                self._entries.setdefault(key, {})["budget_attempt_at"] = checked_at
+                continue
             if "cooldown_until" in report:
                 if key in self._entries:
                     self._entries[key]["name"] = _safe_name(source)

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from utils.scan_state import (
     REFRESH_RETENTION_SECONDS,
+    CompletedCheckpoint,
     _json_tree,
     _network,
     _number,
@@ -204,7 +205,7 @@ class SQLiteCheckpointStore:
         if updated < created or type(row.get("complete")) is not bool:
             raise ValueError("Invalid SQLite checkpoint timestamps or completion flag")
         if row["complete"] and not allow_complete:
-            raise ValueError("Saved SQLite scan is already complete; start a fresh scan")
+            raise CompletedCheckpoint("Saved SQLite scan is already complete; start a fresh scan")
         for field in ("candidate_count", "result_count"):
             if type(row.get(field)) is not int or not 0 <= row[field] <= MAX_CANDIDATES:
                 raise ValueError("Invalid SQLite checkpoint row count")
