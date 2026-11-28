@@ -474,7 +474,7 @@ class WebProxyCarrier:
         try:
             # The transport caller has a short wait_closed budget. Cleanup
             # may outlive that waiter, but all its network work is bounded.
-            async with asyncio.timeout(1.5):
+            async with asyncio.timeout(1.0):
                 for task in self.tasks:
                     if task is not asyncio.current_task():
                         task.cancel()
@@ -494,13 +494,17 @@ class WebProxyCarrier:
                 # A stop can interrupt the DELETE. Always close the separate
                 # WebSocket, including when the last bytes were spent on DELETE.
                 if self.ws is not None:
-                    await self.ws.close()
+                    with contextlib.suppress(TimeoutError):
+                        async with asyncio.timeout(0.5):
+                            await self.ws.close()
             finally:
-                with contextlib.suppress(Exception):
-                    async with asyncio.timeout(0.5):
-                        await self.client.aclose()
-                if not self.reader.at_eof():
-                    self.reader.feed_eof()
+                try:
+                    with contextlib.suppress(Exception):
+                        async with asyncio.timeout(0.5):
+                            await self.client.aclose()
+                finally:
+                    if not self.reader.at_eof():
+                        self.reader.feed_eof()
 
     async def wait_closed(self):
         if self.cleanup is not None:

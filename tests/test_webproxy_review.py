@@ -153,3 +153,32 @@ async def test_cleanup_stops_waiting_for_stuck_socket():
     await asyncio.wait_for(carrier.wait_closed(), 2.5)
     assert carrier.cleanup.done()
     assert carrier.client.is_closed
+
+
+@pytest.mark.asyncio
+async def test_cancelled_delete_still_shuts_down_stuck_socket_and_releases_reader():
+    from utils.scan_control import ScanStopped
+
+    carrier = WebProxyCarrier(TelegramWebProxy("proxy.example.com", SECRET))
+    carrier.token = "A" * 43
+    socket_finished = asyncio.Event()
+
+    async def interrupted_delete(method, *args, **kwargs):
+        assert method == "DELETE"
+        raise ScanStopped("data_budget")
+
+    class StuckSocket:
+        async def close(self):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                socket_finished.set()
+
+    carrier._request = interrupted_delete
+    carrier.ws = StuckSocket()
+    carrier.close()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(carrier.wait_closed(), 2.5)
+    assert socket_finished.is_set()
+    assert carrier.client.is_closed
+    assert carrier.reader.at_eof()
