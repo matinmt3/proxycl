@@ -94,7 +94,15 @@ try {
             [IO.Directory]::CreateDirectory($stage) | Out-Null
             $archive = Join-Path $stage $archiveName
             Write-Host "Downloading REVMAMAD $version from GitHub..."
-            Invoke-WebRequest -UseBasicParsing -Uri $archiveUrl -OutFile $archive -TimeoutSec 90
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                    Invoke-WebRequest -UseBasicParsing -Uri $archiveUrl -OutFile $archive -TimeoutSec 60
+                    break
+                } catch {
+                    if ($attempt -eq 3) { throw }
+                    Start-Sleep -Seconds $attempt
+                }
+            }
             $hasher = [Security.Cryptography.SHA256]::Create()
             try {
                 $actualHash = [BitConverter]::ToString($hasher.ComputeHash([IO.File]::ReadAllBytes($archive))).Replace('-', '')
