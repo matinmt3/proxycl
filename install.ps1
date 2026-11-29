@@ -95,10 +95,19 @@ try {
             $archive = Join-Path $stage $archiveName
             Write-Host "Downloading REVMAMAD $version from GitHub..."
             Invoke-WebRequest -UseBasicParsing -Uri $archiveUrl -OutFile $archive -TimeoutSec 90
-            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $archiveHash) {
+            $hasher = [Security.Cryptography.SHA256]::Create()
+            try {
+                $actualHash = [BitConverter]::ToString($hasher.ComputeHash([IO.File]::ReadAllBytes($archive))).Replace('-', '')
+            } finally {
+                $hasher.Dispose()
+            }
+            if ($actualHash -ne $archiveHash) {
                 throw 'The ZIP checksum differs from the published version.'
             }
-            Expand-Archive -LiteralPath $archive -DestinationPath $stage
+            if (-not ('System.IO.Compression.ZipFile' -as [type])) {
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+            }
+            [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
             $source = Join-Path $stage $archiveRoot
             Set-Content -LiteralPath (Join-Path $source '.revmamad-windows-release') -Value $archiveHash -Encoding Ascii
             [IO.Directory]::Move($source, $target)
