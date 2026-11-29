@@ -33,6 +33,16 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 
 اگر Termux فرمان `curl` را پیدا نکرد، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-alpha && python launcher.py` را بزنید.
 
+## نصب یک‌خطی در PowerShell ویندوز
+
+این دستور بستهٔ `5.0.0-alpha.1` را از GitHub دریافت می‌کند، هش ZIP را بررسی می‌کند و پس از نصب پیش‌نیازها منو را باز می‌کند. اگر Python 3.12 یا جدیدتر روی دستگاه پیدا نشود، نصب‌کننده برای نصب Python در حساب فعلی از WinGet استفاده می‌کند.
+
+```powershell
+& ([ScriptBlock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5/install.ps1').Content))
+```
+
+نصب در پوشهٔ `Revmamad-v5-alpha-win` زیر پوشهٔ کاربر انجام می‌شود. برای بازکردن دوبارهٔ همان نسخه، همین دستور را اجرا کنید.
+
 ## نصب بستهٔ ZIP روی Termux
 
 فایل `REVMAMAD-v5.0.0-alpha.1.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
