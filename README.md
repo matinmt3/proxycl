@@ -38,7 +38,7 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 این دستور بستهٔ `5.0.0-alpha.1` را از GitHub دریافت می‌کند، هش ZIP را بررسی می‌کند و پس از نصب پیش‌نیازها منو را باز می‌کند. اگر Python 3.12 یا جدیدتر روی دستگاه پیدا نشود، نصب‌کننده برای نصب Python در حساب فعلی از WinGet استفاده می‌کند.
 
 ```powershell
-& ([ScriptBlock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5/install.ps1').Content))
+& ([ScriptBlock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/matinmt3/proxycl/805cc43091608e4486d3a3c117e7a0729d25fc57/install.ps1').Content))
 ```
 
 نصب در پوشهٔ `Revmamad-v5-alpha-win` زیر پوشهٔ کاربر انجام می‌شود. برای بازکردن دوبارهٔ همان نسخه، همین دستور را اجرا کنید.
