@@ -23,7 +23,17 @@ python main.py field --help
 
 Test Telegram server identity, encrypted ping replies and independent reconnects through MTProto proxies. The default scan screens candidates, runs strict sessions, then retests up to twenty finalists for longer before recommending up to ten. Support Telegram WEB relays over certified HTTPS/WSS as an independent fourth mode. Export direct `tg://` links and Telegram HTTPS shares; test HTTP/SOCKS internet proxies separately. Adaptive workers, optional time budgets and local dashboard controls make long scans easier to manage. Stop with Ctrl+C, retain provisional evidence and resume a recent matching scan. Network profiles keep results and history separate.
 
-## نصب بستهٔ آزمایشی روی Termux
+## نصب یک‌خطی روی Termux
+
+این دستور را در Termux کپی کنید. نصب‌کننده فایل‌های نسخهٔ آزمایشی ۵ را از GitHub می‌گیرد، در پوشهٔ `Revmamad-v5-alpha` نصب می‌کند و منو را باز می‌کند.
+
+```bash
+REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5/install.sh)
+```
+
+اگر Termux فرمان `curl` را پیدا نکرد، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-alpha && python launcher.py` را بزنید.
+
+## نصب بستهٔ ZIP روی Termux
 
 فایل `REVMAMAD-v5.0.0-alpha.1.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
 
