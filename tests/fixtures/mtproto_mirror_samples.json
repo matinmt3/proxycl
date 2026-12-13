@@ -1,6 +1,6 @@
 {
   "recorded_at_utc": "2026-10-08T18:43:10.774610+00:00",
-  "note": "Short samples of actual retrieved public MTProto feeds; URL mapping is independent research evidence, not generated from product catalog. Endpoint health was not tested.",
+  "note": "Short samples of actual retrieved public MTProto feeds; URL mapping is independent research evidence, not generated from product catalog. Endpoint health was not tested. Individual dated entries document any later sample replacements and substitutions.",
   "unique_sample_candidates": 113,
   "feeds": {
     "https://raw.githubusercontent.com/SoliSpirit/mtproto/master/all_proxies.txt": {
@@ -262,12 +262,6 @@
       "source_bytes_sha256": "7e92cb1caee6906a59ddee6779298932693874f63dd708150ccee9d9154bfed2",
       "candidate_set_sha256": "5890f439c121d11e7ad1e56930a1046511067674d02b3b5b4280967c15811acf"
     },
-    "https://raw.githubusercontent.com/tgproxypink/telegram-proxy-list/main/mtproto.txt": {
-      "body": "tg://proxy?server=ya.zaebalsya.uk&port=8443&secret=ee1104a80139ca104cdb1184484edf78c37275737369616e2d616e696d616c732e7275\ntg://proxy?server=51.158.201.116&port=443&secret=dd083fe0c452e2407d835537872f097c54\ntg://proxy?server=ams1.tlgfast.com&port=443&secret=083fe0c452e2407d835537872f097c54",
-      "captured_candidates": 186,
-      "source_bytes_sha256": "76dab6812f054fb5694b01b56ab77d1612bf8ae85a1f9475a91516c054c845ca",
-      "candidate_set_sha256": "f4583f90872defc7120cff46cbaa3bcd9a477a164385275d8969043639b9d424"
-    },
     "https://raw.githubusercontent.com/dubblebyte/free-mtproto-proxies/main/all_proxies.txt": {
       "body": "tg://proxy?server=45.91.138.18&port=443&secret=ee6f81ba440520d90d61497381bf9c829b636c6f75642e6d61696c2e7275\ntg://proxy?server=max.yard-tg-bot.online&port=443&secret=ee526372c4f8c8ade6146df721f700c06663646e2e796172642d74672d626f742e6f6e6c696e65\ntg://proxy?server=m.aysghfkzcxg.info&port=8443&secret=79e344818749bd7ac519130220c25d09",
       "captured_candidates": 82,
@@ -309,6 +303,14 @@
       "captured_candidates": 34,
       "source_bytes_sha256": "3c617f04bc94f2e9c6887ad16b5253724cef483326bfc1de756545f94b559cfa",
       "candidate_set_sha256": "a99e0569f4a1878b0b916bd536a8c53f9e44e1c245176ab739b2fae8ae64769a"
+    },
+    "https://raw.githubusercontent.com/Naeamwen/proxy-list/main/MTProto.txt": {
+      "body": "tg://proxy?server=sample0.example&port=8080&secret=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ntg://proxy?server=sample1.example&port=8443&secret=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ntg://proxy?server=sample2.example&port=4455&secret=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "recorded_at_utc": "2026-12-13T20:26:45.124216+00:00",
+      "note": "The sample follows the source format with reserved example hosts and synthetic secrets. Counts and hashes describe the fetched public input before substitution. Candidate hash uses sorted unique keys joined by LF.",
+      "captured_candidates": 748,
+      "source_bytes_sha256": "e77dfcb4b34d3b324812c151320c74747afc043595cf2ae5295f0a0edb09f208",
+      "candidate_set_sha256": "8cea84dcff6e3d17febb433c0f8644986be79beb576e391771b9ff8540cf0f06"
     }
   }
 }

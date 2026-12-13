@@ -176,7 +176,22 @@ try {
         if ($members.Count) { throw 'Unexpected files in release.' }
         if (!$installed) {
             Set-Content -LiteralPath (Join-Path $source '.revmamad-windows-release') -Value $archiveHash -Encoding Ascii
-            [IO.Directory]::Move($source, $target)
+            # A newly extracted file can be open briefly on Windows. Retry only
+            # sharing/access errors while the original destination stays absent.
+            for ($attempt = 1; $attempt -le 6; $attempt++) {
+                try {
+                    [IO.Directory]::Move($source, $target)
+                    break
+                } catch {
+                    $cause = $_.Exception.GetBaseException()
+                    $code = $cause.HResult -band 0xffff
+                    if ($code -notin @(5, 32, 33) -or $attempt -eq 6 -or
+                        (Test-Path -LiteralPath $target) -or !(Test-Path -LiteralPath $source -PathType Container)) {
+                        throw
+                    }
+                    Start-Sleep -Milliseconds (150 * $attempt)
+                }
+            }
         } elseif ($runtimeReady -and (Test-Path -LiteralPath (Join-Path $source 'utils\windows_release.py'))) {
             # Boot from the verified helper, even if the installed launcher is missing.
             & $venvPython -I -B (Join-Path $source 'utils\windows_release.py') $target $archive $archiveHash
