@@ -3,6 +3,7 @@
 import asyncio
 import copy
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,8 +13,24 @@ from utils.models import TestSample
 from utils.scan_control import ScanController, ScanStopped
 
 
+@pytest.fixture
+def advance(monkeypatch):
+    # The policy clock can expire a stage inside the intended probe, even
+    # when an emulator pauses. The cancellation itself still uses asyncio.
+    now = 1000.0
+    policy = SimpleNamespace(monotonic=lambda: now)
+    for module in ("tester.staged", "utils.scan_control"):
+        monkeypatch.setattr(f"{module}.time", policy)
+
+    def advance_clock(seconds):
+        nonlocal now
+        now += seconds
+
+    return advance_clock
+
+
 @pytest.mark.asyncio
-async def test_budget_reserves_finalist_time_then_resume_reopens_pending_baseline(monkeypatch):
+async def test_budget_reserves_finalist_time_then_resume_reopens_pending_baseline(monkeypatch, advance):
     cfg = config()
     cfg.testing.workers = cfg.testing.mtproto_workers = 1
     cfg.scan.finalists = 1
@@ -24,7 +41,8 @@ async def test_budget_reserves_finalist_time_then_resume_reopens_pending_baselin
     async def probe(proxy, **kwargs):
         calls[proxy.key()] += 1
         if proxy.server != "proxy0.example" and kwargs["ping_count"] == 3:
-            await asyncio.Event().wait()
+            advance(0.11)
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=5)
         return passing_sample(kwargs["dc_id"], kwargs["ping_count"])
 
     install_probes(monkeypatch, strict=probe)
@@ -55,7 +73,7 @@ async def test_budget_reserves_finalist_time_then_resume_reopens_pending_baselin
 
 
 @pytest.mark.asyncio
-async def test_prefilter_budget_keeps_unexamined_pool_for_later_resume(monkeypatch):
+async def test_prefilter_budget_keeps_unexamined_pool_for_later_resume(monkeypatch, advance):
     cfg = config()
     cfg.testing.workers = cfg.testing.mtproto_workers = 1
     cfg.scan.finalists = 1
@@ -63,7 +81,8 @@ async def test_prefilter_budget_keeps_unexamined_pool_for_later_resume(monkeypat
 
     async def prefilter(proxy, **kwargs):
         if proxy.server != "proxy0.example":
-            await asyncio.Event().wait()
+            advance(0.04)
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=5)
         return TestSample(True)
 
     install_probes(monkeypatch, prefilter=prefilter)
@@ -89,7 +108,7 @@ async def test_prefilter_budget_keeps_unexamined_pool_for_later_resume(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_budget_cancelled_mid_finalist_continues_frozen_attempts_without_extra(monkeypatch):
+async def test_budget_cancelled_mid_finalist_continues_frozen_attempts_without_extra(monkeypatch, advance):
     cfg = config()
     cfg.testing.workers = cfg.testing.mtproto_workers = 1
     cfg.scan.time_budget_seconds = 0.08
@@ -99,7 +118,8 @@ async def test_budget_cancelled_mid_finalist_continues_frozen_attempts_without_e
         nonlocal calls
         calls += 1
         if calls == 5:
-            await asyncio.Event().wait()
+            advance(0.09)
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=5)
         return passing_sample(kwargs["dc_id"], kwargs["ping_count"])
 
     install_probes(monkeypatch, strict=probe)

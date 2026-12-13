@@ -13,6 +13,7 @@ from media_test.report import read_report
 from scan import mode_folder, network_folder, run_scan
 from utils.evidence import saved_evidence_status
 from utils.process_lock import OutputRootLock
+from utils.recheck_state import record_rechecks, slower
 from utils.scan_state import deserialize_proxy
 
 CHOICE_MAX_AGE = 1800
@@ -34,7 +35,10 @@ def validate_choices(mode, goal, candidate_ids):
 
 
 def _media_rows(config, mode, now):
-    report = read_report(mode_folder(config, mode) / "media-report.json")
+    report = read_report(
+        mode_folder(config, mode) / "media-report.json",
+        max_age_seconds=config.output.proof_max_age_minutes * 60,
+    )
     if (
         not report
         or report["network_profile"] != config.scan.network
@@ -96,6 +100,7 @@ def _pick(config, mode, goal, summary, rows, *, candidate_ids=None, measured_sin
         return result
     media = _media_rows(config, mode, now) if goal == "download" else {}
     eligible = []
+    ttl = min(CHOICE_MAX_AGE, config.output.proof_max_age_minutes * 60)
     for row in rows:
         identity = row.get("candidate_id")
         if (
@@ -104,7 +109,7 @@ def _pick(config, mode, goal, summary, rows, *, candidate_ids=None, measured_sin
             and identity not in candidate_ids
             or not row.get("strict_eligible")
             or row.get("provisional") is not False
-            or saved_evidence_status(row, now=now, max_age_seconds=CHOICE_MAX_AGE) != "fresh"
+            or saved_evidence_status(row, now=now, max_age_seconds=ttl) != "fresh"
             or row["latest_observed_at"] > now
             or measured_since is not None
             and row["oldest_observed_at"] < measured_since
@@ -113,7 +118,7 @@ def _pick(config, mode, goal, summary, rows, *, candidate_ids=None, measured_sin
         link = data._safe_action(row, mode, require_secret=True)
         if not link:
             continue
-        evidence_expiry = min(row["evidence_expires_at"], row["oldest_observed_at"] + CHOICE_MAX_AGE)
+        evidence_expiry = min(row["evidence_expires_at"], row["oldest_observed_at"] + ttl)
         choice = {
             "candidate_id": identity,
             "server": row["server"],
@@ -184,7 +189,9 @@ def _pick(config, mode, goal, summary, rows, *, candidate_ids=None, measured_sin
 
 
 def _current(config, mode, goal, candidate_ids=None):
-    current = data._saved_snapshot(network_folder(config), mode)
+    current = data._saved_snapshot(
+        network_folder(config), mode, max_age_seconds=config.output.proof_max_age_minutes * 60
+    )
     result = _pick(config, mode, goal, current["summary"], current["rows"], candidate_ids=candidate_ids)
     return result, current["rows"]
 
@@ -224,6 +231,8 @@ def _recheck(config, mode, goal, candidate_ids, command):
         if not checked.summary.get("run_id") or checked.summary["run_id"] == previous["run_id"]:
             return {**previous, "status": "recheck_failed", "choices": []}
         measured = data._rows([row.to_dict() for row in checked.eligible], mode, "telegram_session")
+        if not checked.summary.get("interrupted") and not checked.summary.get("provisional"):
+            record_rechecks(mode_folder(config, mode), by_id, measured)
         result = _pick(
             config,
             mode,
@@ -234,6 +243,11 @@ def _recheck(config, mode, goal, candidate_ids, command):
             measured_since=started_at,
             links=command == "quick-open",
         )
+        for row in result["choices"]:
+            prior = by_id[row["candidate_id"]]
+            original = prior.get("recheck_p95_ms", prior["telegram_p95_ms"])
+            row["previous_p95_ms"] = original
+            row["recheck_high_latency"] = slower(original, row["p95_ms"])
         if result["status"] == "no_fresh_proof":
             result["status"] = "recheck_failed"
         return result
@@ -252,6 +266,18 @@ def print_choice(result, *, open_first=False):
 
     result = live_choice(result)
     print(f"{result['goal']} | {result['network']} | {result['status']}")
+    if not result["choices"]:
+        help_text = {
+            "no_fresh_media": "Run two matching media rounds on this network first.",
+            "recheck_failed": "These checks did not qualify. Try another scan or another network.",
+            "expired": "Results expired. Run a fresh scan.",
+        }
+        print(
+            help_text.get(
+                result["status"],
+                "No fresh result. Use S for a short MTProto scan, or finish a full scan for this mode.",
+            )
+        )
     for rank, row in enumerate(result["choices"], 1):
         if row["expires_at"] <= time.time():
             continue
@@ -261,6 +287,8 @@ def print_choice(result, *, open_first=False):
         print(
             f"   Tested {time.strftime('%Y-%m-%d %H:%M:%S %z', time.localtime(row['tested_at']))} | valid for {max(0, int(row['expires_at'] - time.time()))} s"
         )
+        if row.get("recheck_high_latency"):
+            print(f"   Slower than last check: p95 was {row['previous_p95_ms']:.0f} ms. Consider a fallback.")
         if "median_mbps" in row:
             confidence = " | short sample" if row["short_sample"] else ""
             print(
@@ -270,5 +298,7 @@ def print_choice(result, *, open_first=False):
             print(f"   {row['link']}")
             if open_first and rank == 1 and row["expires_at"] > time.time():
                 if not open_dashboard(row["link"]):
-                    print("Open the verified link above in Telegram.")
+                    print("No link handler opened. Copy the verified link above into Telegram.")
+                    if row["link"].startswith("tg://"):
+                        print("HTTPS: " + row["link"].replace("tg://", "https://t.me/", 1))
     return bool(result["choices"])

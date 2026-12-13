@@ -40,7 +40,7 @@ while [[ "$REPO_DIR" == */ && "$REPO_DIR" != / ]]; do
     REPO_DIR="${REPO_DIR%/}"
 done
 
-printf '\n  REVMAMAD v4 - MTProto, Telegram WEB + HTTP/SOCKS\n'
+printf '\n  REVMAMAD v5 beta - MTProto, Telegram WEB + HTTP/SOCKS\n'
 if [[ -e "$REPO_DIR" || -L "$REPO_DIR" ]]; then
     [[ -e "$REPO_DIR/.git" ]] || fail "$REPO_DIR already exists but is not a project checkout. Set REVMAMAD_DIR to another directory."
     command -v git >/dev/null 2>&1 || fail "Git is unavailable. Run 'pkg install git' in Termux and retry."
@@ -54,7 +54,7 @@ if [[ -e "$REPO_DIR" || -L "$REPO_DIR" ]]; then
 fi
 
 if "$EXISTING_CHECKOUT"; then
-    [[ -f "$REPO_DIR/main.py" ]] || fail "This legacy nested checkout needs a separate v4 installation. Choose another REVMAMAD_DIR; the existing application and data are unchanged."
+    [[ -f "$REPO_DIR/main.py" ]] || fail "This legacy nested checkout needs a separate v5 installation. Choose another REVMAMAD_DIR; the existing application and data are unchanged."
     command -v python >/dev/null 2>&1 || fail "Python is unavailable. Restore the Termux Python package before updating."
     git check-ref-format --branch "$REPO_BRANCH" >/dev/null || fail "Invalid Git branch name: $REPO_BRANCH"
     # A managed runtime may legitimately own dependencies absent from base

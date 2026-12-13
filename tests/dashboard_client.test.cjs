@@ -616,3 +616,127 @@ test("personal source mutation cannot be overwritten by an older in-flight libra
   assert.match(allText(element("library-sources")), /غیرفعال/);
   assert.equal(element("library-sources").children[0].children[1].textContent, "فعال کردن");
 });
+
+test("the command preview and clipboard match count, time, network and budget from the scan form", async () => {
+  const {context, element} = client();
+  vm.runInContext("controlToken='local'", context);
+  element("control-network").value = "Mobile";
+  element("control-scope").value = "2";
+  element("control-data-mib").value = "8";
+  const writes = [];
+  context.navigator.clipboard = {writeText: text => writes.push(text)};
+  const click = (id = "copy-command") => element(id).listeners.click({currentTarget:element(id)});
+  const prefix = "python main.py best10 --mode mtproto ";
+  await click();
+  assert.equal(writes[0], prefix + "--minutes 2 --data-mib 8 --network mobile");
+  element("control-scope").value = "count";
+  element("control-count").value = "23";
+  element("control-data-mib").value = "6";
+  element("control-count").listeners.input();
+  assert.equal(element("scan-command").textContent, prefix + "--count 23 --data-mib 6 --network mobile");
+  await click();
+  assert.equal(writes[1], element("scan-command").textContent);
+  element("control-scope").value = "minutes";
+  element("control-minutes").value = "1.5";
+  await click();
+  assert.equal(writes[2], prefix + "--minutes 1.5 --data-mib 6 --network mobile");
+  element("control-resume-kind").value = "recheck";
+  await click("copy-resume");
+  assert.equal(writes[3], "python main.py recheck --mode mtproto --data-mib 6 --network mobile --resume");
+  element("control-minutes").value = "0";
+  await click();
+  assert.equal(element("copy-command").disabled, true);
+  element("control-scope").value = "all";
+  element("control-network").value = "foo && echo test";
+  await click();
+  element("control-network").value = "-wifi";
+  element("control-data-mib").value = "0";
+  await click();
+  assert.equal(writes.length, 4);
+  element("control-data-mib").value = "";
+  await click();
+  assert.equal(writes[4], prefix + "--count ALL --network=-wifi");
+});
+
+test("tighter profile limits override the 2 minute 8 MiB preset without replacing user edits", () => {
+  const {context, element} = client();
+  element("control-network").value = "mobile";
+  element("control-scope").value = "2";
+  element("control-data-mib").value = "8";
+  vm.runInContext("applyLimits({default_minutes:1.75, default_data_mib:3})", context);
+  assert.equal(vm.runInContext("controlPayload('start').minutes", context), 1.75);
+  assert.equal(vm.runInContext("controlPayload('start').data_mib", context), 3);
+  element("control-data-mib").value = "6";
+  element("control-data-mib").listeners.input();
+  vm.runInContext("applyLimits({default_minutes:1.75, default_data_mib:3})", context);
+  assert.equal(vm.runInContext("controlPayload('start').data_mib", context), 6);
+});
+
+test("a failed recheck removes old actions and changes fresh totals even when run ID stays constant", () => {
+  const {context, element} = client();
+  const row = strongRow();
+  context.current = {state:"ready", source_reports:[], rows:[row], summary:{
+    run_id:"same", verification_profile:"telegram_session", strict_verified:1, transport_reachable:1, tested:1, verified:1
+  }};
+  const paint = () => vm.runInContext("render(current)", context);
+  paint();
+  assert.equal(element("count-verified").textContent, "1");
+  row.last_recheck_failed = true;
+  row.last_recheck_at = Date.now() / 1000;
+  paint();
+  assert.equal(vm.runInContext("safeConnection(current.rows[0])", context), null);
+  assert.equal(element("count-verified").textContent, "0");
+  assert.match(allText(element("results")), /بازآزمایی ناموفق/);
+  row.last_recheck_failed = false;
+  row.recheck_high_latency = true;
+  row.recheck_p95_ms = 900;
+  paint();
+  assert.equal(element("count-verified").textContent, "1");
+  assert.doesNotMatch(allText(element("results")), /بازآزمایی ناموفق/);
+  assert.match(allText(element("results")), /900/);
+  row.evidence_expires_at = Date.now() / 1000 - 1;
+  paint();
+  assert.equal(element("count-verified").textContent, "0");
+  assert.match(element("freshness").textContent, /منقضی/);
+});
+
+test("empty reports distinguish unreadable snapshots, exhausted feed and probe budgets, and failed sources", () => {
+  const {context, element} = client();
+  context.current = {state:"corrupt", summary:{}, rows:[], source_reports:[]};
+  const paint = () => vm.runInContext("render(current, true)", context);
+  paint();
+  assert.match(element("empty-description").textContent, /خواندن/);
+  context.current.state = "ready";
+  context.current.summary.stop_reason = "feed_data_budget";
+  paint();
+  assert.match(element("empty-description").textContent, /دریافت منابع/);
+  context.current.summary.stop_reason = "data_budget";
+  paint();
+  assert.match(element("partial-note").textContent, /سقف مصرف آزمون/);
+  context.current.summary = {};
+  context.current.source_reports = [{name:"fixture",status:"error"}];
+  paint();
+  assert.match(element("empty-description").textContent, /هیچ منبعی/);
+});
+
+test("a later failed observation cancels even a cached quick link and explains why", () => {
+  const {context, element} = client();
+  const proof = strongRow({candidate_id:"a".repeat(64)});
+  const now = Date.now()/1000;
+  const choice = {candidate_id:proof.candidate_id, server:proof.server, port:443, proof, link:proof.tg_link,
+    tested_at:now-5, expires_at:now+60, previous_p95_ms:100, recheck_high_latency:true};
+  context.job = {id:"one", state:"complete", action:"quick-open", choice:{
+    mode:"mtproto", network:"home", goal:"message", choices:[choice]
+  }};
+  element("choice-goal").value = "message";
+  vm.runInContext("network='home'; choiceJob='one'; controlJob=job; renderChoice()", context);
+  assert.match(allText(element("choice-result")), /تأخیر نسبت/);
+  const link = element("choice-result").children[0].children.find(child => child.href);
+  context.newer = {...proof, last_recheck_failed:true, last_recheck_at:now};
+  vm.runInContext("snapshots.set(mode, {rows:[newer]})", context);
+  let blocked = false;
+  link.listeners.click({preventDefault() { blocked = true; }});
+  assert.equal(blocked, true);
+  assert.equal(element("choice-result").children.length, 0);
+  assert.match(element("choice-result").textContent, /بازآزمایی ناموفق/);
+});

@@ -635,9 +635,19 @@ def test_saved_media_ranking_expires_but_measurements_are_retained(tmp_path, mon
     from media_test import report as reports
 
     candidate_id = "a" * 64
+    measurement = {
+        "status": "complete",
+        "bytes": 512,
+        "sha256": "c" * 64,
+        "ttfb_ms": 31,
+        "mbps": 3,
+        "stalls": 0,
+    }
     document = {
         "schema_version": 1,
         "status": "complete",
+        "created_at": 999,
+        "network_profile": "default",
         "ranked_candidate_ids": [candidate_id],
         "results": [
             {
@@ -646,7 +656,8 @@ def test_saved_media_ranking_expires_but_measurements_are_retained(tmp_path, mon
                 "proof_expires_at": 1010,
                 "completed_rounds": 2,
                 "median_mbps": 3,
-                "rounds": [{"status": "complete", "bytes": 512}],
+                "network_profile": "default",
+                "rounds": [measurement, dict(measurement)],
             }
         ],
     }

@@ -38,9 +38,17 @@ def mode_folder(config: AppConfig, mode: str) -> Path:
     return network_folder(config) / mode
 
 
-def select_candidates(proxies: list, limit: int | None) -> list:
-    """Deduplicate globally, then take deterministic turns between source groups."""
+def select_candidates(proxies: list, limit: int | None, *, reports=()) -> list:
+    """One turn per publisher, rotating feeds within each publisher.
+
+    A shared proxy belongs to its first source for scheduling only. Its full
+    membership remains available for health accounting. No quality is inferred
+    from the number of copies. Unidentified feeds retain their own turn.
+    """
     validate_request("mtproto", limit)
+    publishers = {
+        r["source_id"]: r["publisher_id"] for r in reports if r.get("source_id") and r.get("publisher_id")
+    }
     seen = set()
     groups = {}
     for proxy in proxies:
@@ -48,14 +56,20 @@ def select_candidates(proxies: list, limit: int | None) -> list:
         if key in seen:
             continue
         seen.add(key)
-        groups.setdefault(proxy.source, deque()).append(proxy)
-    queues = deque(groups.values())
+        memberships = getattr(proxy, "source_memberships", None)
+        source = memberships[0] if memberships else proxy.source
+        publisher = publishers.get(source, source)
+        groups.setdefault(publisher, {}).setdefault(source, deque()).append(proxy)
+    queues = deque(deque(feeds.values()) for feeds in groups.values())
     selected = []
     while queues and (limit is None or len(selected) < limit):
-        queue = queues.popleft()
+        feeds = queues.popleft()
+        queue = feeds.popleft()
         selected.append(queue.popleft())
         if queue:
-            queues.append(queue)
+            feeds.append(queue)
+        if feeds:
+            queues.append(feeds)
     return selected
 
 
@@ -173,7 +187,9 @@ def _restore_collection(collector, config, candidates, reports, mode=None):
     sources = (
         config.webproxy_sources
         if mode == "webproxy"
-        else config.web_sources if mode == "web" else config.sources
+        else config.web_sources
+        if mode == "web"
+        else config.sources
     )
     enabled = [source for source in sources if source.enabled]
     names = {}
@@ -214,7 +230,10 @@ def run_scan(
 def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: bool) -> ScanOutcome:
     from utils.user_sources import apply_user_sources
 
-    config = apply_user_sources(config)
+    # A recheck reads only the saved candidate file. Loading the live catalog
+    # here used to inject newly added personal feeds into that frozen set.
+    if getattr(config, "_scan_command", None) != "recheck":
+        config = apply_user_sources(config)
     validate_request(mode, limit)
     config.scan.validate()
     from utils.scan_control import ScanController, ScanStopped
@@ -308,7 +327,9 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         print(f"\n[{mode.upper()}] Collecting source feeds | network={config.scan.network}...", flush=True)
         try:
             candidates = select_candidates(
-                favourite_proxies if favourite_proxies is not None else collector.collect(), None
+                favourite_proxies if favourite_proxies is not None else collector.collect(),
+                None,
+                reports=collector.source_reports,
             )
             if favourite_proxies is not None:
                 from utils.scan_state import _matches_mode
@@ -327,7 +348,7 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
         except asyncio.CancelledError as exc:
             raise KeyboardInterrupt("Collection stopped; previous saved scans are preserved") from exc
         collected_count = len(candidates)
-        selected = select_candidates(candidates, limit)
+        selected = candidates if limit is None else candidates[:limit]
         context.update(
             collected=collected_count,
             requested_count=limit,

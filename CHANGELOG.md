@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0.0-beta.1 — 2026-12-13 (local beta)
+
+- Preserve valid strict results after prefilter rejection and limited feed reads. Apply current and saved age limits together, label provisional results, and suppress actions after failed spot checks.
+- Restrict saved-list retests to that list and network. Rotate publishers and their feeds. Refresh broken defaults without rewriting custom lists.
+- Validate paired downloads, expiry, stalls and hashes before ranking. Keep media and protocol measurements separate.
+- Fit the Termux entry screen on a phone, check link handlers, and add quick and latest shortcuts. Keep dashboard commands consistent with network, count, time and data choices.
+- Handle Windows console interruption in the child. Add verified local ZIP installation, repair, rollback and an offline launcher.
+- Keep Telegram WEB, media and the build experimental pending client, phone and multi-network verification.
+
 ## 4.0.0-rc.3 — 2026-10-25 (prerelease)
 
 - Replace the POSIX launcher process instead of retaining a signal-owning wrapper. Actual Android/Termux PTY testing reproduced the old Ctrl+C failure and confirmed that the application can finish handling interruption and continue to its menu.

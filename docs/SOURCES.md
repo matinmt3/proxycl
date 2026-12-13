@@ -4,6 +4,12 @@ REVMAMAD ships **51 distinct enabled remote MTProto URLs**, one manual MTProto l
 
 The `mtproto` and `telegram` scan modes share the same `sources` catalog and MTProto protocol checks. Telegram mode presents Telegram share links; it does not create a separate source catalog or an account-login test. The `web` mode reads `web_sources` for HTTP, HTTPS-to-proxy, SOCKS4 and SOCKS5.
 
+## Beta catalog check on 2026-12-13
+
+The previous tgproxypink path and four Moleway paths returned 404. The replacement inputs are [Naeamwen MTProto](https://github.com/Naeamwen/proxy-list/blob/main/MTProto.txt) and the [Dahono-com protocol lists](https://github.com/Dahono-com/free-proxy-list). HTTPS-capable entries use HTTP CONNECT unless the publisher specifies TLS to the proxy.
+
+Separate host runs fetched and parsed 51/51 MTProto feeds from 15 accounts and 64/64 HTTP/SOCKS feeds from 19 accounts. The default first 30 MTProto candidates included two from each account in that run. Counts vary with feed contents and budgets. Publisher accounts can share endpoints or operators. Every candidate must still pass its own tests. The one public Telegram WEB candidate failed TLS in the live test.
+
 ## Configuration
 
 The built-in config opts into `source_catalog: config/sources.yaml`. Relative catalog paths, file sources, output and log locations resolve from the config base: the project root for the conventional `config/config.yaml` layout, otherwise the external config's containing directory.
@@ -45,7 +51,7 @@ Public channel previews remain supported for custom configs. They are no longer 
 
 The 64 selected feeds came from 19 publisher accounts. Research obtained nonempty file contents and checked endpoint sets; exact normalized mirrors and empty feeds were excluded. The catalog covers HTTP, HTTPS-capable HTTP lists, explicit TLS-to-proxy lists, SOCKS4 and SOCKS5.
 
-Primary feed repositories include [proxifly](https://github.com/proxifly/free-proxy-list), [monosans](https://github.com/monosans/proxy-list), [Databay Labs](https://github.com/databay-labs/free-proxy-list), [Moleway](https://github.com/Moleway/Free-Proxy-List), [relayglass](https://github.com/relayglass/free-proxy-list), [litportnet](https://github.com/litportnet/free-proxy-list), [roosterkid](https://github.com/roosterkid/openproxylist), [ShiftyTR](https://github.com/ShiftyTR/Proxy-List), [vakhov](https://github.com/vakhov/fresh-proxy-list), [jetkai](https://github.com/jetkai/proxy-list), [ErcinDedeoglu](https://github.com/ErcinDedeoglu/proxies), [Zaeem20](https://github.com/Zaeem20/FREE_PROXIES_LIST), and [IPLocate](https://github.com/iplocate/free-proxy-list). Every concrete raw URL is in the YAML catalog.
+Primary feed repositories include [proxifly](https://github.com/proxifly/free-proxy-list), [monosans](https://github.com/monosans/proxy-list), [Databay Labs](https://github.com/databay-labs/free-proxy-list), [Dahono-com](https://github.com/Dahono-com/free-proxy-list), [relayglass](https://github.com/relayglass/free-proxy-list), [litportnet](https://github.com/litportnet/free-proxy-list), [roosterkid](https://github.com/roosterkid/openproxylist), [ShiftyTR](https://github.com/ShiftyTR/Proxy-List), [vakhov](https://github.com/vakhov/fresh-proxy-list), [jetkai](https://github.com/jetkai/proxy-list), [ErcinDedeoglu](https://github.com/ErcinDedeoglu/proxies), [Zaeem20](https://github.com/Zaeem20/FREE_PROXIES_LIST), and [IPLocate](https://github.com/iplocate/free-proxy-list). Every concrete raw URL is in the YAML catalog.
 
 The unchanged HTTP/SOCKS catalog was fetched again on **2026-10-08, 18:48:26–18:48:41 UTC**: all **64/64 feeds** yielded valid candidates, with **163,372 unique candidates** after global deduplication. Counts were 70,821 HTTP, 2,101 HTTPS-to-proxy, 22,672 SOCKS4 and 67,778 SOCKS5. This check retrieved and parsed source files; it did not probe the endpoints.
 

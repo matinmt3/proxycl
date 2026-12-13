@@ -1,7 +1,9 @@
-# REVMAMAD 5 alpha installer for Windows PowerShell and PowerShell 7.
+# REVMAMAD 5 ZIP installer for Windows PowerShell and PowerShell 7.
 [CmdletBinding()]
 param(
     [string]$InstallDir = (Join-Path $HOME 'Revmamad-v5-alpha-win'),
+    [string]$ArchivePath,
+    [string]$ArchiveSHA256,
     [switch]$NoLaunch
 )
 
@@ -9,9 +11,24 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $version = '5.0.0-alpha.1'
 $archiveName = "REVMAMAD-v$version.zip"
-$archiveRoot = "Revmamad-v$version"
 $archiveHash = '797fbb96d3cd5ee94f3b08daf8c7127251de62404c9fd84f6a0ebca5f57843da'
 $archiveUrl = "https://github.com/matinmt3/proxycl/releases/download/v$version/$archiveName"
+
+# A local archive is accepted only with an explicit, independently trusted digest.
+if ($ArchivePath -or $ArchiveSHA256) {
+    if (!$ArchivePath -or $ArchiveSHA256 -notmatch '^[0-9a-f]{64}$') {
+        throw 'Use -ArchivePath and -ArchiveSHA256 together with a trusted SHA-256 digest.'
+    }
+    $ArchivePath = (Resolve-Path -LiteralPath $ArchivePath -ErrorAction Stop).ProviderPath
+    $archiveHash = $ArchiveSHA256.ToLowerInvariant()
+}
+
+function Get-ReleaseHash([string]$Path) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-', '') }
+    finally { $stream.Dispose(); $hasher.Dispose() }
+}
 
 function Test-SupportedPython($Executable, [string[]]$PythonArgs = @()) {
     try {
@@ -65,34 +82,39 @@ try {
 
     $marker = Join-Path $target '.revmamad-windows-release'
     $ready = Join-Path $target '.revmamad-windows-ready'
-    if (Test-Path -LiteralPath $target) {
+    $installed = Test-Path -LiteralPath $target
+    $previous = $null
+    if ($installed) {
         if (!(Test-Path -LiteralPath $marker -PathType Leaf) -or
-            (Get-Content -LiteralPath $marker -Raw).Trim() -ne $archiveHash) {
+            ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "This folder already exists: $target. Rerun with -InstallDir to choose a different folder."
+        }
+        $previous = (Get-Content -LiteralPath $marker -Raw).Trim()
+        if ($previous -notmatch '^[0-9a-f]{64}$' -or ($previous -ne $archiveHash -and !$ArchivePath)) {
+            throw 'Different release installed. Use Run-REVMAMAD.cmd or supply a verified ZIP to change versions.'
         }
     }
 
     $venvPython = Join-Path $target '.venv\Scripts\python.exe'
     $launcherPath = Join-Path $target 'launcher.py'
-    $existing = (Test-Path -LiteralPath $ready -PathType Leaf) -and
-                (Test-Path -LiteralPath $venvPython -PathType Leaf) -and
-                (Test-SupportedPython $venvPython)
+    $runtimeReady = (Test-Path -LiteralPath $ready -PathType Leaf) -and
+                    (Test-Path -LiteralPath $venvPython -PathType Leaf) -and
+                    (Test-SupportedPython $venvPython)
+    if (!$runtimeReady -and $installed -and $previous -ne $archiveHash) {
+        throw 'Repair the current environment with its original ZIP before upgrading.'
+    }
 
-    if (!$existing) {
-        $python = Find-Python
-        if (!$python) {
-            $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
-            if (!$winget) { throw 'Install Python 3.12 or newer from https://www.python.org/downloads/windows/ and retry.' }
-            Write-Host 'Installing Python 3.14 for your Windows account using WinGet...'
-            & $winget.Source install --id Python.Python.3.14 --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
-            $python = Find-Python
-            if (!$python) { throw 'Python is unavailable. Install Python 3.12 or newer, open a new PowerShell window and retry.' }
-        }
-
-        if (!(Test-Path -LiteralPath $target)) {
-            $stage = Join-Path $parent ('.revmamad-stage-' + [Guid]::NewGuid().ToString('N'))
-            [IO.Directory]::CreateDirectory($stage) | Out-Null
-            $archive = Join-Path $stage $archiveName
+    # Never use an installation marker as proof that the launcher still exists.
+    $needArchive = $ArchivePath -or !$installed -or !(Test-Path -LiteralPath $launcherPath -PathType Leaf) -or
+                   !(Test-Path -LiteralPath (Join-Path $target 'main.py') -PathType Leaf) -or
+                   !(Test-Path -LiteralPath (Join-Path $target 'requirements-lite.txt') -PathType Leaf)
+    if ($needArchive) {
+        $stage = Join-Path $parent ('.revmamad-stage-' + [Guid]::NewGuid().ToString('N'))
+        [IO.Directory]::CreateDirectory($stage) | Out-Null
+        $archive = Join-Path $stage 'candidate.zip'
+        if ($ArchivePath) {
+            [IO.File]::Copy($ArchivePath, $archive)
+        } else {
             Write-Host "Downloading REVMAMAD $version from GitHub..."
             for ($attempt = 1; $attempt -le 3; $attempt++) {
                 try {
@@ -103,22 +125,82 @@ try {
                     Start-Sleep -Seconds $attempt
                 }
             }
-            $hasher = [Security.Cryptography.SHA256]::Create()
-            try {
-                $actualHash = [BitConverter]::ToString($hasher.ComputeHash([IO.File]::ReadAllBytes($archive))).Replace('-', '')
-            } finally {
-                $hasher.Dispose()
+        }
+        if ((Get-ReleaseHash $archive) -ne $archiveHash) {
+            throw 'The ZIP checksum differs from the trusted SHA-256 digest.'
+        }
+        if (-not ('System.IO.Compression.ZipFile' -as [type])) {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+        }
+        $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+        try {
+            if (!$zip.Entries.Count -or $zip.Entries.Count -gt 4096) { throw 'Invalid ZIP structure.' }
+            $archiveRoot = $zip.Entries[0].FullName.Split('/')[0]
+            if ($archiveRoot -cnotmatch '^Revmamad-v(\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?)$') { throw 'Invalid ZIP version.' }
+            $version = $Matches[1]
+            $total = 0
+            $members = @{}
+            foreach ($entry in $zip.Entries) {
+                $total += $entry.Length
+                $parts = $entry.FullName.TrimEnd('/').Split('/')
+                if ($total -gt 64MB -or $parts[0] -cne $archiveRoot -or
+                    ($parts -notmatch '^[a-zA-Z0-9_.-][a-zA-Z0-9_. -]*$') -or ($parts -match '[. ]$') -or
+                    ($parts.Count -gt 1 -and $parts[1] -in '.venv','.revmamad','.git','output','logs','.revmamad-windows-ready','.revmamad-windows-release','Run-REVMAMAD.cmd')) {
+                    throw 'Unexpected release path or archive size.'
+                }
+                if ($entry.Name) {
+                    $name = $entry.FullName.Substring($archiveRoot.Length+1)
+                    if ($members.ContainsKey($name)) { throw 'Duplicate ZIP path.' }
+                    $members[$name] = $true
+                }
             }
-            if ($actualHash -ne $archiveHash) {
-                throw 'The ZIP checksum differs from the published version.'
+        } finally { $zip.Dispose() }
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
+        $source = Join-Path $stage $archiveRoot
+        foreach ($name in 'BUILD.json','launcher.py','main.py','MANIFEST.sha256','requirements-lite.txt') {
+            if (!$members.ContainsKey($name)) { throw "Missing release file: $name" }
+        }
+        if ((Get-Content -LiteralPath (Join-Path $source 'BUILD.json') -Raw | ConvertFrom-Json).version -cne $version) {
+            throw 'Invalid release metadata.'
+        }
+        $members.Remove('MANIFEST.sha256')
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path $source 'MANIFEST.sha256'))) {
+            if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Invalid release manifest.' }
+            $expected = $Matches[1]
+            $name = $Matches[2]
+            if (!$members.ContainsKey($name) -or (Get-ReleaseHash (Join-Path $source $name)) -ne $expected) {
+                throw 'Release file checksum mismatch.'
             }
-            if (-not ('System.IO.Compression.ZipFile' -as [type])) {
-                Add-Type -AssemblyName System.IO.Compression.FileSystem
-            }
-            [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
-            $source = Join-Path $stage $archiveRoot
+            $members.Remove($name)
+        }
+        if ($members.Count) { throw 'Unexpected files in release.' }
+        if (!$installed) {
             Set-Content -LiteralPath (Join-Path $source '.revmamad-windows-release') -Value $archiveHash -Encoding Ascii
             [IO.Directory]::Move($source, $target)
+        } elseif ($runtimeReady -and (Test-Path -LiteralPath (Join-Path $source 'utils\windows_release.py'))) {
+            # Boot from the verified helper, even if the installed launcher is missing.
+            & $venvPython -I -B (Join-Path $source 'utils\windows_release.py') $target $archive $archiveHash
+            if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP verification or update failed.' }
+        } elseif ($previous -eq $archiveHash) {
+            # Already released alpha ZIPs predate the Windows helper.
+            foreach ($name in 'launcher.py','main.py','requirements-lite.txt') {
+                $required = Join-Path $target $name
+                if (!(Test-Path -LiteralPath $required)) { [IO.File]::Copy((Join-Path $source $name),$required) }
+            }
+        } else {
+            throw 'Missing ZIP update support. Use a separate directory for this release.'
+        }
+    }
+
+    if (!$runtimeReady) {
+        $python = Find-Python
+        if (!$python) {
+            $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
+            if (!$winget) { throw 'Install Python 3.12 or newer from https://www.python.org/downloads/windows/ and retry.' }
+            Write-Host 'Installing Python 3.14 for your Windows account using WinGet...'
+            & $winget.Source install --id Python.Python.3.14 --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+            $python = Find-Python
+            if (!$python) { throw 'Python is unavailable. Install Python 3.12 or newer, open a new PowerShell window and retry.' }
         }
 
         $baseArgs = $python.Args
@@ -129,6 +211,10 @@ try {
         & $venvPython $launcherPath selftest
         if ($LASTEXITCODE -ne 0) { throw 'The application self-test failed. Check its output and retry.' }
         Set-Content -LiteralPath $ready -Value $version -Encoding Ascii
+    }
+    $shortcut = Join-Path $target 'Run-REVMAMAD.cmd'
+    if (!(Test-Path -LiteralPath $shortcut)) {
+        [IO.File]::WriteAllLines($shortcut,[string[]]@('@echo off','cd /d "%~dp0"','".venv\Scripts\python.exe" "launcher.py" %*','exit /b %errorlevel%'),[Text.Encoding]::ASCII)
     }
 } finally {
     try {
@@ -151,6 +237,7 @@ try {
 
 $quotedTarget = $target.Replace("'", "''")
 Write-Host "REVMAMAD $version is installed at $target"
+Write-Host "Offline shortcut: $shortcut"
 Write-Host "Run again: cd '$quotedTarget'; .\.venv\Scripts\python.exe launcher.py"
 if (!$NoLaunch) {
     & $venvPython $launcherPath

@@ -24,6 +24,8 @@ let controlToken = null;
 let controlJob = null;
 let controlBusy = false;
 let controlInitialized = false;
+let controlRevision = 0;
+let limitsEdited = false;
 let choiceJob = null;
 let choiceRequest = 0;
 let choiceExpiryTimer;
@@ -49,24 +51,44 @@ function renderControl() {
   byId("control-stop").disabled = !controlToken || controlBusy || !active || !scoped || controlJob.state === "stopping";
   byId("control-state").textContent = controlJob ? `${modeLabels[controlJob.mode] || "آزمون"} · ${controlJob.network} · ${{running: "در حال اجرا", stopping: "در حال ذخیره", stopped: "متوقف", complete: "کامل", failed: "ناموفق"}[controlJob.state]}` : "آماده";
   byId("control-count-field").hidden = byId("control-scope").value !== "count";
-  byId("quick-panel").hidden = mode === "web";
+  byId("control-minutes-field").hidden = byId("control-scope").value !== "minutes";
+  byId("quick-panel").hidden = mode === "web" || !controlToken;
+  byId("control-stop").hidden = !active;
+  byId("control-start").hidden = Boolean(active && scoped);
+  byId("control-start").textContent = byId("control-scope").value === "2" ? "شروع سریع" : "شروع آزمون";
+  refreshCommand();
   byId("control-quick-open").disabled = !controlToken || controlBusy || active || mode === "web";
   byId("compare-choices").disabled = !controlToken || controlBusy || active || mode === "web";
   byId("compare-choices").textContent = compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
   renderChoice();
 }
 
+function applyLimits(settings) {
+  if (limitsEdited) return;
+  const mib = settings.default_data_mib;
+  const mins = settings.default_minutes;
+  if (Number.isSafeInteger(mib) && mib >= 0 && mib < 8) byId("control-data-mib").value = mib ? String(mib) : "";
+  if (Number.isFinite(mins) && mins >= 0.01 && mins < 2) {
+    byId("control-scope").value = "minutes";
+    byId("control-minutes").value = String(mins);
+  }
+}
+
 async function refreshControl() {
+  const requestId = ++controlRevision;
   const pending = new AbortController();
   const timeout = setTimeout(() => pending.abort(), 10000);
   try {
     const response = await fetch("/api/control", {cache: "no-store", credentials: "same-origin", signal: pending.signal});
     if (!response.ok) throw new Error("کنترل محلی در دسترس نیست");
     const result = await response.json();
+    if (requestId !== controlRevision) return;
     if (result.enabled !== true || typeof result.token !== "string" || !/^[A-Za-z0-9_-]{40,100}$/.test(result.token)) {
       controlToken = null;
       byId("scan-controls").hidden = true;
       byId("personal-library").hidden = true;
+      byId("quick-panel").hidden = true;
+      refreshCommand();
       return;
     }
     controlToken = result.token;
@@ -81,16 +103,21 @@ async function refreshControl() {
         if (network !== initialNetwork) { network = initialNetwork; snapshots.clear(); refresh(true); }
       }
       byId("control-network").value = network;
+      applyLimits(result);
       controlInitialized = true;
     }
     const previous = controlJob;
     const candidate = result.job;
     controlJob = candidate && modes.includes(candidate.mode) && typeof candidate.network === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(candidate.network) && ["running", "stopping", "stopped", "complete", "failed"].includes(candidate.state) ? candidate : null;
-    if (controlJob && (previous?.id !== controlJob.id || previous?.state !== controlJob.state)) controlFeedback({running: "آزمون آغاز شده و در حال اجرا است.", stopping: "توقف درخواست شد؛ منتظر ذخیرهٔ نتایج بمانید.", stopped: "متوقف شد؛ می‌توانید نتایج را ببینید یا اسکن ذخیره‌شده را ادامه دهید.", complete: "آزمون کامل شد؛ نتایج زیر را تازه‌سازی کنید.", failed: "آزمون کامل نشد؛ وضعیت ترمینال را بررسی و دوباره تلاش کنید."}[controlJob.state], controlJob.state === "failed");
+    const changed = controlJob && (previous?.id !== controlJob.id || previous?.state !== controlJob.state);
+    if (changed) controlFeedback({running: "آزمون آغاز شده و در حال اجرا است.", stopping: "توقف درخواست شد؛ منتظر ذخیرهٔ نتایج بمانید.", stopped: "متوقف شد؛ می‌توانید نتایج را ببینید یا اسکن ذخیره‌شده را ادامه دهید.", complete: "آزمون کامل شد. نتایج همین شبکه را در پایین ببینید.", failed: "آزمون کامل نشد؛ وضعیت ترمینال را بررسی و دوباره تلاش کنید."}[controlJob.state], controlJob.state === "failed");
     renderControl();
     refreshLibrary();
+    // A recheck updates selected rows without changing the saved full-scan ID.
+    if (changed && controlJob.state === "complete" && ["quick-open", "compare"].includes(controlJob.action)
+        && controlJob.mode === mode && controlJob.network === network) refresh(true, false);
   } catch {
-    if (controlToken) controlFeedback("کنترل محلی پاسخ نمی‌دهد؛ ترمینال را باز نگه دارید و دوباره امتحان کنید.", true);
+    if (requestId === controlRevision && controlToken) controlFeedback("کنترل محلی پاسخ نمی‌دهد؛ ترمینال را باز نگه دارید و دوباره امتحان کنید.", true);
   } finally { clearTimeout(timeout); }
 }
 
@@ -112,7 +139,13 @@ function controlPayload(action) {
       const amount = Number(byId("control-count").value);
       if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) throw new Error("تعداد باید یک عدد صحیح بین ۱ و ۱۰۰۰۰۰۰ باشد.");
       payload.count = amount;
-    } else if (["3", "10", "20"].includes(scope)) payload.minutes = Number(scope);
+    } else if (scope === "minutes") {
+      const field = byId("control-minutes");
+      const duration = Number(field.value);
+      if (field.validity?.badInput || !Number.isFinite(duration) || duration < 0.01 || duration > 1440)
+        throw new Error("زمان آزمون باید بین ۰٫۰۱ و ۱۴۴۰ دقیقه باشد.");
+      payload.minutes = duration;
+    } else if (["2", "3", "10", "20"].includes(scope)) payload.minutes = Number(scope);
     else if (scope !== "all") throw new Error("ALL، تعداد دلخواه یا زمان آزمون را انتخاب کنید.");
   }
   if (action === "resume") payload.command = byId("control-resume-kind").value;
@@ -149,10 +182,46 @@ async function sendControl(action) {
   } finally { clearTimeout(timeout); controlBusy = false; renderControl(); }
 }
 
+// Build the preview and clipboard from the same validated settings as the POST.
+// A read-only dashboard has no editable fields and uses its snapshot's profile.
 function terminalCommand(current, resume = false, recheck = false) {
-  const network = selectedNetwork(current);
-  const command = recheck || resume && (current?.progress?.command === "recheck" || current?.summary?.command === "recheck") ? "recheck" : "best10";
-  return `python main.py ${command} --mode ${mode}${command === "best10" ? " --count ALL" : ""} --network ${network}${resume ? " --resume" : ""}`;
+  const action = resume ? "resume" : recheck ? "recheck" : "start";
+  const request = controlToken ? controlPayload(action) : {network: selectedNetwork(current)};
+  const savedKind = request.command || current?.progress?.command || current?.summary?.command;
+  const command = recheck || resume && savedKind === "recheck" ? "recheck" : "best10";
+  const args = ["python", "main.py", command, "--mode", mode];
+  if (action === "start") {
+    if (request.minutes != null) args.push("--minutes", request.minutes);
+    else args.push("--count", request.count ?? "ALL");
+  }
+  if (request.data_mib != null) args.push("--data-mib", request.data_mib);
+  if (request.network.startsWith("-")) args.push("--network=" + request.network);
+  else args.push("--network", request.network);
+  if (resume) args.push("--resume");
+  return args.join(" ");
+}
+
+function refreshCommand(current = snapshots.get(mode)) {
+  const preview = byId("scan-command");
+  try {
+    preview.textContent = terminalCommand(current);
+    byId("copy-command").disabled = false;
+  } catch (error) {
+    preview.textContent = error.message;
+    byId("copy-command").disabled = true;
+  }
+}
+
+function copyCommand(event, resume = false, recheck = false) {
+  try {
+    const text = terminalCommand(snapshots.get(mode), resume, recheck);
+    if (!resume && !recheck) byId("scan-command").textContent = text;
+    return copyText(text, event.currentTarget);
+  } catch (error) {
+    refreshCommand();
+    controlFeedback(error.message, true);
+    status(error.message, true);
+  }
 }
 
 function validProgress(current) {
@@ -171,7 +240,10 @@ function renderActivity(current) {
   const network = selectedNetwork(current);
   const progress = validProgress(current);
   byId("network-label").textContent = `شبکه: ${network}`;
-  byId("scan-command").textContent = terminalCommand(current);
+  refreshCommand(current);
+  byId("progress-panel").hidden = !progress && current.progress_state !== "stale";
+  if (progress?.resumable && !progress.active && byId("control-resume-kind").dataset?.edited !== "yes")
+    byId("control-resume-kind").value = progress.command === "recheck" ? "recheck" : "best10";
   byId("copy-resume").hidden = !(progress?.resumable && !progress.active);
   byId("scan-progress").max = progress?.total || 1;
   byId("scan-progress").value = progress?.completed || 0;
@@ -318,6 +390,8 @@ function safeConnection(proxy, profile = "telegram_session") {
 }
 
 function qualityReason(proxy, strict) {
+  if (proxy.last_recheck_failed) return "آخرین بازآزمایی ناموفق بود. برای دریافت لینک، دوباره این اتصال را بسنجید.";
+  if (!evidenceActionable(proxy)) return "این اعداد مربوط به آزمون قبلی‌اند. برای استفاده، دوباره آزمون بگیرید.";
   if (mode === "web") return proxy.success_rate >= 1 ? "همهٔ درخواست‌های وب آزموده‌شده موفق بودند؛ دسترسی به سایت‌ها ممکن است تغییر کند." : "بعضی درخواست‌های وب ناموفق بودند؛ پیش از استفاده دوباره آزمایش کنید.";
   if (!strict) return "برای پیشنهاد این اتصال، شواهد دقیق‌تری از جلسهٔ تلگرام لازم است.";
   if (proxy.strict_successes < proxy.attempts) return "با یک شکست اتصال مجدد تأیید شده؛ بازآزمایی برای بررسی ثبات فعلی مفید است.";
@@ -374,7 +448,14 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
     measures.append(measure);
   }
   item.append(measures);
-  item.append(node("p", qualityReason(proxy, strict), "quality-note"));
+  item.append(node("p", qualityReason(proxy, strict), proxy.last_recheck_failed ? "recheck-warning" : "quality-note"));
+  if (Number.isFinite(proxy.last_recheck_at)) {
+    const checkedAt = new Date(proxy.last_recheck_at * 1000).toLocaleString("fa-IR");
+    const result = proxy.last_recheck_failed ? "ناموفق" : `تأخیر صدک ۹۵ برابر ${milliseconds(proxy.recheck_p95_ms)}`;
+    item.append(node("p", `بازآزمایی ${checkedAt} · ${result}`, "measurement-note"));
+    if (proxy.recheck_high_latency && !proxy.last_recheck_failed)
+      item.append(node("p", "تأخیر نسبت به آزمون اصلی بیشتر شده است. جایگزین‌ها را هم بررسی کنید.", "recheck-warning"));
+  }
   if (mode !== "web") {
     if (strict) {
       item.append(node("p", `مدت آزمون: ${milliseconds(proxy.avg_latency_ms)} · میانهٔ پینگ تلگرام: ${milliseconds(proxy.telegram_median_ms)} · نوسان پینگ: ${milliseconds(proxy.telegram_jitter_ms)} · ${proxy.ping_count} پاسخ پینگ معتبر · DCs ${proxy.dc_ids_verified.join(", ")}`, "measurement-note"));
@@ -385,7 +466,7 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
   }
   item.append(node("p", `منبع: ${proxy.source} · ${count(proxy.source_memberships?.length || 1)} عضویت منبع (غیرجمع‌پذیر)`, "result-source"));
   const state = evidenceState(proxy);
-  item.append(node("p", `وضعیت: ${state === "fresh" ? "کامل و تازه" : state === "provisional" ? "موقت؛ بازآزمایی لازم" : state === "expired" ? "منقضی؛ بازآزمایی لازم" : "زمان اعتبار نامشخص؛ بازآزمایی لازم"} · شبکه: ${network}`, "status-badge"));
+  item.append(node("p", `وضعیت: ${state === "failed" ? "بازآزمایی ناموفق" : state === "fresh" ? "کامل و تازه" : state === "provisional" ? "موقت؛ بازآزمایی لازم" : state === "expired" ? "منقضی؛ بازآزمایی لازم" : "زمان اعتبار نامشخص؛ بازآزمایی لازم"} · شبکه: ${network}`, "status-badge"));
   const observedAt = Number.isFinite(proxy.latest_observed_at) ? new Date(proxy.latest_observed_at * 1000).toLocaleString("fa-IR") : "ثبت نشده";
   const expiresAt = Number.isFinite(proxy.evidence_expires_at) ? new Date(proxy.evidence_expires_at * 1000).toLocaleString("fa-IR") : "نامشخص";
   item.append(node("p", `آخرین نمونه: ${observedAt} · انقضا: ${expiresAt} · سیاست: ${proxy.ranking_policy === "v2-experimental" ? "v2 آزمایشی" : "v1"}`, "measurement-note"));
@@ -446,6 +527,40 @@ function filteredRows(snapshot) {
   return {total: rows.length, rows: rows.slice(0, Math.min(10, Number(byId("limit").value) || 10))};
 }
 
+function budgetReason(summary) {
+  if (summary.stop_reason === "feed_data_budget" || summary.data_budget?.feed_limited)
+    return "سقف مصرف دریافت منابع پر شد. برای دریافت منابع بیشتر، سقف را افزایش دهید و آزمون تازه‌ای شروع کنید.";
+  if (summary.stop_reason === "data_budget" || summary.data_budget?.probe_limited)
+    return "سقف مصرف آزمون پر شد. برای سنجش موارد باقی‌مانده، بودجه را تعیین کنید و ادامه را بزنید.";
+  if (summary.stop_reason === "budget" || summary.budget_exhausted)
+    return summary.collection_complete === false
+      ? "زمان دریافت منابع تمام شد. آزمون تازه‌ای با زمان بیشتر شروع کنید."
+      : "زمان آزمون تمام شد. برای تکمیل صف، ادامه را بزنید.";
+  return "";
+}
+
+function scanReason(current) {
+  if (current.state === "corrupt") return "گزارش ذخیره‌شده قابل خواندن نیست. یک آزمون تازه شروع کنید.";
+  if (current.state === "legacy") return "گزارش قدیمی است. برای تأیید اتصال، دوباره آزمون بگیرید.";
+  if (current.state !== "ready") return controlToken ? "برای این شبکه هنوز نتیجه‌ای ثبت نشده است. شروع سریع را بزنید." : "برای این شبکه هنوز نتیجه‌ای ثبت نشده است.";
+  const summary = current.summary;
+  const limited = budgetReason(summary);
+  if (limited) return limited;
+  if (summary.interrupted) return "آزمون متوقف شد. نتایج موقت‌اند و با ادامهٔ آزمون ممکن است تغییر کنند.";
+  if (current.rows.length && current.rows.every(row => !evidenceActionable(row)))
+    return current.rows.some(row => row.last_recheck_failed) ? "آخرین بازآزمایی ناموفق بود. برای دریافت لینک آزمون تازه‌ای بگیرید." : "نتیجهٔ معتبر باقی نمانده است. بازآزمایی بهترین‌ها را بزنید.";
+  if (!current.rows.length) {
+    if (current.source_reports.length && current.source_reports.every(row => ["error", "cooldown"].includes(row.status)))
+      return "هیچ منبعی در دسترس نبود. اتصال اینترنت و وضعیت منابع را بررسی کنید.";
+    if (summary.collected === 0 || summary.selected === 0)
+      return "نامزدی برای آزمون پیدا نشد. منابع فعال را بررسی یا لینک شخصی وارد کنید.";
+    if (summary.prefilter_tested && !summary.prefilter_passed)
+      return "هیچ نامزدی از بررسی اولیه نگذشت. علت شکست‌ها را ببینید یا شبکه را عوض کنید.";
+    return "هیچ نامزدی شرایط تأیید را نداشت. علت شکست‌ها را بررسی کنید.";
+  }
+  return "آزمون کامل شد. پیش از اتصال، زمان اعتبار هر نتیجه را بررسی کنید.";
+}
+
 function renderResults(current) {
   const visible = filteredRows(current);
   byId("results").replaceChildren(...visible.rows.map(proxy => resultCard(proxy, current.summary?.verification_profile || (mode === "web" ? "web" : "transport"))));
@@ -457,14 +572,14 @@ function renderResults(current) {
   let description = `گروه ${modeLabels[mode]} را انتخاب و آزمون را شروع کنید.`;
   if (current.state === "corrupt") {
     title = "نتایج ذخیره‌شده نیازمند آزمون تازه‌اند";
-    description = current.message;
+    description = scanReason(current);
   } else if (current.rows.length && !visible.rows.length) {
     title = "نتیجه‌ای با این فیلترها پیدا نشد";
     description = "نام سرور یا منبع دیگری جست‌وجو کنید یا فیلترها را پاک کنید.";
     byId("clear-filters").hidden = false;
   } else if (current.state === "ready") {
     title = current.summary.interrupted ? "تا زمان توقف، نتیجهٔ تأییدشده‌ای به دست نیامد" : "این آزمون نتیجهٔ تأییدشده‌ای نداشت";
-    description = current.summary.interrupted ? "نتایج فقط شامل نامزدهای آزموده‌شده است؛ برای باقی موارد اسکن را ادامه دهید." : "وضعیت منابع و علت شکست‌ها را بررسی کنید و شبکه یا اسکن دیگری را امتحان کنید.";
+    description = scanReason(current);
   } else if (current.state === "legacy") {
     title = "نتایج قدیمی موجود نیست";
     description = "برای ساخت شواهد تازه و شمارنده‌های معتبر، آزمون جدید بگیرید.";
@@ -483,10 +598,14 @@ function renderHealth(current) {
     const checked = Number.isInteger(report.checked) ? ` · ${count(report.checked)} آزموده` : "";
     const qualified = Number.isInteger(report.qualified) ? ` · ${count(report.qualified)} واجد شرایط هنگام آزمون` : "";
     const cooldown = Number.isFinite(report.cooldown_until) && report.cooldown_until * 1000 > Date.now() ? ` · تلاش بعدی ${new Date(report.cooldown_until * 1000).toLocaleString()}` : "";
-    return node("li", `${report.name} · ${report.status} · ${report.count} نامزد${checked}${qualified}${cooldown}${report.mirror_count > 1 ? ` · ${report.mirror_count} آینهٔ محتوایی` : ""}${report.error ? ` · ${report.error}` : ""}`, ["error", "cooldown"].includes(report.status) ? "source-error" : "");
+    const reportState = ({budget_partial: "سقف مصرف هنگام دریافت", budget_skipped: "توقف پیش از دریافت به علت سقف مصرف"})[report.status] || report.status;
+    return node("li", `${report.name} · ${reportState} · ${report.count} نامزد${checked}${qualified}${cooldown}${report.mirror_count > 1 ? ` · ${report.mirror_count} آینهٔ محتوایی` : ""}${report.error ? ` · ${report.error}` : ""}`, ["error", "cooldown", "budget_partial", "budget_skipped"].includes(report.status) ? "source-error" : "");
   }));
   if (!reports.length) byId("source-list").append(node("li", "گزارش منابع پس از جمع‌آوری کامل نمایش داده می‌شود."));
-  const failures = Object.entries(current.summary.failure_counts || {});
+  const failures = [
+    ...Object.entries(current.summary.prefilter_failure_counts || {}).map(([why, amount]) => ["بررسی اولیه · " + why, amount]),
+    ...Object.entries(current.summary.failure_counts || {}),
+  ];
   byId("failure-summary").textContent = failures.length ? `علت شکست‌ها · ${failures.length} دسته` : "علت شکست‌ها · گزارشی نیست";
   byId("failure-list").replaceChildren(...failures.map(([reason, total]) => node("li", `${reason.replaceAll("_", " ")}: ${count(total)}`)));
   if (!failures.length) byId("failure-list").append(node("li", "علت شکستی برای این نتیجه ثبت نشده است."));
@@ -514,14 +633,22 @@ function render(current, force = false) {
   byId("verified-description").textContent = mode === "web" ? "آزمون وب موفق" : "جلسه‌های واجد شرایط";
   const interrupted = summary.interrupted === true;
   byId("tested-description").textContent = interrupted ? "نامزدهای دارای نمونه" : "آزمون‌های کامل";
-  byId("partial-note").hidden = !interrupted;
-  byId("partial-note").textContent = `اسکن متوقف شد؛ نتایج موقت. ${count(summary.tested)} از ${count(summary.selected)} نامزد آزموده و ${count(summary.skipped)} مورد رد شده از این دور. رتبه‌ها فقط مربوط به موارد آزموده‌شده‌اند.`;
-  if (interrupted && summary.provisional === true) byId("partial-note").textContent += " موقت: بازآزمایی پایدار نهایی کامل نشده است؛ اسکن ذخیره‌شده را ادامه دهید.";
+  const screenedOut = Math.max(0, (summary.prefilter_tested || 0) - (summary.prefilter_passed || 0));
+  const pending = Math.max(0, (summary.skipped ?? (summary.selected - summary.tested)) - screenedOut);
+  const limitReason = budgetReason(summary);
+  byId("partial-note").hidden = !interrupted && !limitReason;
+  byId("partial-note").textContent = `اسکن متوقف شد؛ نتایج موقت. ${count(summary.tested)} از ${count(summary.selected)} نامزد آزموده و ${count(pending)} مورد باقی مانده است. رتبه‌ها فقط مربوط به موارد آزموده‌شده‌اند.`;
+  if (interrupted && summary.provisional === true) byId("partial-note").textContent += " موقت: بازآزمایی پایدار نهایی کامل نشده است.";
+  if (limitReason) byId("partial-note").textContent = (interrupted ? "نتایج موقت‌اند. " : "") + limitReason;
   byId("scan-time-label").textContent = interrupted ? "زمان توقف آزمون" : "آخرین آزمون کامل";
   byId("results-title").textContent = mode !== "web" && !strict ? interrupted ? "شواهد موقت اتصال" : "شواهد اتصال؛ نیازمند آزمون دقیق" : interrupted ? "نتایج موقت آزموده‌شده" : "بهترین نتایج تأییدشده";
   if (summary.strategy === "staged" && strict) byId("results-title").textContent = summary.provisional ? "نتایج فعلی؛ آزمون نهایی هنوز کامل نیست" : "بهترین‌ها پس از بازآزمایی نهایی";
   for (const key of ["selected", "tested"]) byId(`count-${key}`).textContent = count(summary[key]);
-  byId("count-verified").textContent = count(mode === "web" ? summary.verified : strict ? summary.strict_verified : 0);
+  const freshCount = current.rows.filter(row => evidenceState(row) === "fresh" && (mode === "web" || strict)).length;
+  byId("count-verified").textContent = count(freshCount);
+  byId("verified-description").textContent = "نتیجهٔ تازه در این فهرست";
+  byId("quick-hint").textContent = freshCount ? "تا سه اتصال تازهٔ همین شبکه را بسنجید یا از کارت‌ها انتخاب کنید." : scanReason(current);
+  if (!freshCount && current.rows.length && !interrupted) byId("results-title").textContent = "نتایج قبلی · نیازمند بازآزمایی";
   const timestamp = summary.completed_at ? new Date(summary.completed_at) : null;
   if (timestamp && !Number.isNaN(timestamp.getTime())) {
     byId("scan-time").textContent = timestamp.toLocaleString();
@@ -529,7 +656,7 @@ function render(current, force = false) {
     const minutes = Math.max(0, Math.floor((Date.now() - timestamp.getTime()) / 60000));
     byId("freshness").textContent = minutes < 1 ? "تازه کامل شد" : minutes < 60 ? `${minutes} دقیقه پیش` : `${Math.floor(minutes / 60)} ساعت پیش`;
     byId("freshness").className = minutes >= 60 ? "pill warning" : "pill neutral";
-    byId("scan-meta").textContent = `درخواست: ${summary.requested_count == null ? "ALL" : count(summary.requested_count)} · جمع‌آوری: ${count(summary.collected)} · واجد شرایط: ${count(summary.eligible)} · آزموده‌نشده: ${count(summary.skipped ?? (summary.selected - summary.tested))}${mode !== "web" ? ` · دسترسی اولیه: ${count(summary.transport_reachable)}` : ""}`;
+    byId("scan-meta").textContent = `درخواست: ${summary.requested_count != null ? count(summary.requested_count) : summary.time_budget_seconds ? (summary.time_budget_seconds / 60).toLocaleString() + " دقیقه" : "ALL"} · جمع‌آوری: ${count(summary.collected)} · واجد شرایط هنگام آزمون: ${count(summary.eligible)} · رد اولیه: ${count(screenedOut)} · آزموده‌نشده: ${count(pending)}${mode !== "web" ? ` · دسترسی اولیه: ${count(summary.transport_reachable)}` : ""}`;
     const usage = summary.data_budget;
     if (usage?.scope === "application_stream_bytes")
       byId("scan-meta").textContent += ` · مصرف برنامه ${count(usage.used_bytes)} از ${count(usage.limit_bytes)} بایت (منابع ${count(usage.feed_bytes)}، آزمون ${count(usage.probe_bytes)})`;
@@ -538,20 +665,30 @@ function render(current, force = false) {
     byId("scan-time").removeAttribute("datetime");
     byId("freshness").textContent = current.state === "corrupt" ? "نتیجهٔ نامعتبر" : current.state === "legacy" ? "نتیجهٔ قدیمی" : "در انتظار نتیجه";
     byId("freshness").className = current.state === "corrupt" ? "pill warning" : "pill neutral";
-    byId("scan-meta").textContent = current.message || "آزمون را شروع کنید تا نتایج اینجا نمایش داده شوند.";
+    byId("scan-meta").textContent = scanReason(current);
   }
   const expiredCount = current.rows.filter(row => evidenceState(row) === "expired").length;
   const unknownCount = current.rows.filter(row => ["missing", "invalid"].includes(evidenceState(row))).length;
-  if (expiredCount || unknownCount) {
+  const failedChecks = current.rows.filter(row => row.last_recheck_failed).length;
+  if (failedChecks) {
+    byId("freshness").textContent = `${failedChecks} بازآزمایی ناموفق`;
+    byId("freshness").className = "pill warning";
+  } else if (expiredCount || unknownCount) {
     byId("freshness").textContent = expiredCount ? `${expiredCount} نتیجه منقضی؛ بازآزمایی لازم` : "زمان اعتبار نامشخص؛ بازآزمایی لازم";
     byId("freshness").className = "pill warning";
   }
   // v3 scans have unique run IDs. Legacy/custom snapshots need their contents
   // compared because two completed scans can share a timestamp and row count.
   const revision = typeof summary.run_id === "string" && summary.run_id ? summary.run_id : JSON.stringify({summary, rows: current.rows, source_reports: current.source_reports});
-  const identity = `${mode}:${current.state}:${revision}`;
+  const checks = current.rows.map(row => [row.last_recheck_failed, row.last_recheck_at, row.recheck_p95_ms, row.recheck_high_latency, row.evidence_expires_at]);
+  const identity = `${mode}:${network}:${current.state}:${revision}:${JSON.stringify(checks)}`;
   if (force || identity !== renderedIdentity || current.rows.some(row => !evidenceActionable(row))) {
+    for (const id of compareSelection) {
+      if (!current.rows.some(row => row.candidate_id === id && evidenceState(row) === "fresh")) compareSelection.delete(id);
+    }
+    byId("compare-choices").textContent = compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
     renderResults(current);
+    renderChoice();
     renderHealth(current);
     renderedIdentity = identity;
     refreshLibrary();
@@ -560,17 +697,18 @@ function render(current, force = false) {
 
 function schedule() {
   clearTimeout(pollTimer);
-  if (!paused && !document.hidden) pollTimer = setTimeout(() => refresh(false), 15000);
+  const active = ["running", "stopping"].includes(controlJob?.state);
+  if (!paused && !document.hidden) pollTimer = setTimeout(() => refresh(false), active ? 2000 : 15000);
 }
 
-async function refresh(force = true) {
+async function refresh(force = true, withControl = true) {
   clearTimeout(pollTimer);
   if (activeRequest) activeRequest.abort();
   const controller = new AbortController();
   activeRequest = controller;
   const requestMode = mode;
   const requestNetwork = network;
-  refreshControl();
+  if (withControl) refreshControl();
   const ticket = ++generation;
   let timedOut = false;
   const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 10000);
@@ -594,14 +732,14 @@ async function refresh(force = true) {
     byId("connection-state").textContent = "داشبورد محلی";
     byId("connection-state").className = "pill";
     const progress = validProgress(current);
-    status(progress?.active ? `${stages[progress.stage]} در ترمینال در حال اجرا است؛ زمان نتایج ذخیره‌شده مستقل است.` : current.state === "ready" ? current.summary.interrupted ? `نتیجهٔ موقت: ${count(current.summary.tested)} مورد آزموده و ${count(current.summary.skipped)} مورد آزموده‌نشده. وضعیت پروکسی می‌تواند تغییر کند.` : "نتیجهٔ یک آزمون کامل نمایش داده می‌شود؛ وضعیت پروکسی می‌تواند بعداً تغییر کند." : current.message, current.state === "corrupt");
+    status(progress?.active ? `${stages[progress.stage]} در حال اجرا است. نتایج قبلی جداگانه نمایش داده می‌شوند.` : scanReason(current), current.state === "corrupt");
   } catch (error) {
     if (ticket !== generation || (!timedOut && error.name === "AbortError")) return;
     connected = false;
     byId("connection-state").textContent = "نشست در دسترس نیست";
     byId("connection-state").className = "pill warning";
     render(snapshots.get(mode), false);
-    status(`${timedOut ? "Refresh timed out" : error.message}. ${snapshots.has(mode) ? "Showing previously loaded results; they may be stale." : "No results loaded."} Keep the terminal dashboard session running and retry Refresh.`, true);
+    status((timedOut ? "پاسخ داشبورد دیر رسید." : "دسترسی به داشبورد قطع شد.") + (snapshots.has(mode) ? " نمایش آخرین گزارش دریافت‌شده." : "") + " ترمینال را باز نگه دارید و تازه‌سازی را بزنید.", true);
   } finally {
     clearTimeout(timeout);
     if (ticket === generation) {
@@ -615,7 +753,10 @@ async function refresh(force = true) {
 
 function selectMode(next, focus = false) {
   if (!modes.includes(next)) return;
-  if (next !== mode) resetChoices();
+  if (next !== mode) {
+    resetChoices();
+    if (byId("control-resume-kind").dataset) delete byId("control-resume-kind").dataset.edited;
+  }
   mode = next;
   renderedIdentity = "";
   for (const value of visibleModes) {
@@ -636,7 +777,7 @@ function selectMode(next, focus = false) {
   byId("telegram-rtt-sort").hidden = mode === "web";
   byId("probe-duration-sort").textContent = mode === "web" ? "کمترین تأخیر" : "زمان آزمون (تشخیصی)";
   byId("consistency-sort").textContent = mode === "web" ? "باثبات‌ترین" : "ثبات آزمون (تشخیصی)";
-  byId("scan-command").textContent = `python main.py best10 --mode ${mode} --count ALL`;
+  refreshCommand();
   byId("protocol-field").hidden = mode !== "web";
   byId("search").value = "";
   byId("protocol").value = "all";
@@ -660,10 +801,18 @@ for (const value of visibleModes) {
   });
 }
 byId("refresh").addEventListener("click", () => refresh(true));
+function toolbarLabel(id, text) {
+  const button = byId(id);
+  const label = button.querySelector?.("span") || button;
+  label.textContent = text;
+  button.title = text;
+  button.setAttribute("aria-label", text);
+}
+
 byId("pause").addEventListener("click", () => {
   paused = !paused;
   byId("pause").setAttribute("aria-pressed", String(paused));
-  byId("pause").textContent = paused ? "ادامهٔ به‌روزرسانی" : "توقف به‌روزرسانی";
+  toolbarLabel("pause", paused ? "ادامهٔ به‌روزرسانی" : "توقف به‌روزرسانی");
   clearTimeout(pollTimer);
   status(paused ? "به‌روزرسانی خودکار متوقف شد؛ تازه‌سازی دستی فعال است." : connected ? "به‌روزرسانی خودکار ادامه یافت." : "در حال بررسی داشبورد محلی…");
   if (!paused) refresh(false);
@@ -675,14 +824,22 @@ byId("clear-filters").addEventListener("click", () => {
   render(snapshots.get(mode), true);
   byId("search").focus();
 });
-byId("copy-command").addEventListener("click", event => copyText(byId("scan-command").textContent, event.currentTarget));
-byId("copy-resume").addEventListener("click", event => copyText(terminalCommand(snapshots.get(mode), true), event.currentTarget));
-byId("copy-recheck").addEventListener("click", event => copyText(terminalCommand(snapshots.get(mode), false, true), event.currentTarget));
-byId("control-scope").addEventListener("change", renderControl);
+byId("copy-command").addEventListener("click", event => copyCommand(event));
+byId("copy-resume").addEventListener("click", event => copyCommand(event, true));
+byId("copy-recheck").addEventListener("click", event => copyCommand(event, false, true));
+for (const id of ["control-data-mib", "control-minutes", "control-count", "control-network"]) {
+  byId(id).addEventListener("input", () => {
+    if (id !== "control-network") limitsEdited = true;
+    refreshCommand();
+  });
+}
+byId("control-scope").addEventListener("change", () => { limitsEdited = true; renderControl(); });
+byId("control-resume-kind").addEventListener("change", event => { event.target.dataset.edited = "yes"; });
 for (const action of ["start", "stop", "resume", "recheck"]) byId(`control-${action}`).addEventListener("click", () => sendControl(action));
 byId("control-network").addEventListener("change", () => {
   try {
     const selected = controlPayload("recheck").network;
+    if (byId("control-resume-kind").dataset) delete byId("control-resume-kind").dataset.edited;
     if (selected !== network) {
       resetChoices();
       network = selected;
@@ -706,6 +863,14 @@ function resetChoices() {
   ++choiceRequest; compareSelection.clear(); choiceJob = null;
 }
 
+function supersededChoice(row) {
+  if (row.last_recheck_failed || row.proof?.last_recheck_failed) return true;
+  const saved = snapshots.get(mode);
+  return Boolean(row.candidate_id && saved?.rows?.some(candidate =>
+    candidate.candidate_id === row.candidate_id && candidate.last_recheck_failed &&
+    (!Number.isFinite(candidate.last_recheck_at) || candidate.last_recheck_at >= row.tested_at)));
+}
+
 function renderChoice() {
   clearTimeout(choiceExpiryTimer);
   const target = byId("choice-result");
@@ -715,16 +880,22 @@ function renderChoice() {
   if (!checked && controlJob.action !== "compare") return;
   const result = controlJob.choice;
   if (!result || result.mode !== mode || result.network !== network || result.goal !== byId("choice-goal").value || !Array.isArray(result.choices)) return;
-  const choices = result.choices.filter(r => r && Number.isFinite(r.tested_at) && r.tested_at * 1000 <= Date.now() && Number.isFinite(r.expires_at) && r.expires_at * 1000 > Date.now()).slice(0, 3);
+  const choices = result.choices.filter(r => r && !supersededChoice(r) && Number.isFinite(r.tested_at) && r.tested_at * 1000 <= Date.now() && Number.isFinite(r.expires_at) && r.expires_at * 1000 > Date.now()).slice(0, 3);
   if (!choices.length) {
-    target.textContent = result.status === "no_fresh_media" ? "دو دور دانلود موفق و تازه برای این شبکه ثبت نشده است." : "اتصال تأییدشدهٔ تازه‌ای برای این انتخاب در دسترس نیست. یک اسکن جدید اجرا کنید.";
+    target.textContent = result.status === "no_fresh_media" ? "برای پیشنهاد دانلود، دو دور موفق و تازهٔ آزمون مدیا روی همین شبکه لازم است."
+      : result.status === "recheck_failed" || result.choices.some(r => r && supersededChoice(r)) ? "بازآزمایی ناموفق بود. برای دریافت لینک معتبر، آزمون تازه‌ای بگیرید."
+      : result.status === "expired" || result.choices.length ? "زمان اعتبار این انتخاب تمام شده است. بازآزمایی را تکرار کنید."
+      : "اتصال تازه‌ای برای این انتخاب موجود نیست. آزمون جدیدی آغاز کنید یا آزمون موقت را به پایان برسانید.";
     return;
   }
   const nextExpiry = Math.min(...choices.map(row => row.expires_at * 1000));
   choiceExpiryTimer = setTimeout(renderChoice, Math.max(1, Math.ceil(nextExpiry - Date.now())));
   for (const [index, row] of choices.entries()) {
     const item = node("div", "", "library-row");
-    item.append(node("b", `${index + 1}. ${row.server}:${row.port}`, "endpoint"));
+    const endpoint = mode === "webproxy" ? row.server : `${row.server}:${row.port}`;
+    item.append(node("b", `${index + 1}. ${endpoint}`, "endpoint"));
+    if (row.recheck_high_latency && Number.isFinite(row.previous_p95_ms))
+      item.append(node("span", `تأخیر نسبت به ${Math.round(row.previous_p95_ms)} ms بیشتر شده است. جایگزین‌ها را بررسی کنید.`, "recheck-warning"));
     item.append(node("span", `تأخیر صدک ۹۵ برابر ${row.p95_ms} ms · نوسان ${row.jitter_ms} ms · ${row.successes}/${row.attempts} اتصال موفق`));
     item.append(node("span", `شبکهٔ ${result.network} · آزمون ${new Date(row.tested_at * 1000).toLocaleTimeString("fa-IR")} · معتبر تا ${new Date(row.expires_at * 1000).toLocaleTimeString("fa-IR")}`));
     if (result.goal === "download") item.append(node("span", `${row.median_mbps} Mbps · ${row.stalls} توقف · اولین بایت ${row.median_ttfb_ms} ms${row.short_sample ? " · نمونهٔ کوتاه" : ""}`));
@@ -736,7 +907,7 @@ function renderChoice() {
         link.href = mode === "webproxy" ? safeConnection(proof) || expected : shareConnection(expected);
         link.rel = "noreferrer";
         link.addEventListener("click", event => {
-          if (row.tested_at * 1000 > Date.now() || row.expires_at * 1000 <= Date.now() || proof.evidence_expires_at * 1000 <= Date.now() || controlJob?.choice !== result || controlJob?.id !== choiceJob || result.mode !== mode || result.network !== network || result.goal !== byId("choice-goal").value) {
+          if (supersededChoice(row) || row.tested_at * 1000 > Date.now() || row.expires_at * 1000 <= Date.now() || proof.evidence_expires_at * 1000 <= Date.now() || controlJob?.choice !== result || controlJob?.id !== choiceJob || result.mode !== mode || result.network !== network || result.goal !== byId("choice-goal").value) {
             event.preventDefault(); renderChoice();
           }
         });
@@ -753,6 +924,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function evidenceState(proxy) {
+  if (proxy.last_recheck_failed === true) return "failed";
   if (["missing", "invalid", "expired"].includes(proxy.evidence_status)) return proxy.evidence_status;
   const expiry = proxy.evidence_expires_at;
   if (!Number.isFinite(expiry)) return "missing";
@@ -890,7 +1062,7 @@ let theme = "dark";
 try { theme = localStorage.getItem("revmamad-theme") === "light" ? "light" : "dark"; } catch {}
 function applyTheme() {
   document.documentElement?.setAttribute("data-theme", theme);
-  byId("theme-toggle").textContent = theme === "dark" ? "حالت روشن" : "حالت تیره";
+  toolbarLabel("theme-toggle", theme === "dark" ? "حالت روشن" : "حالت تیره");
   byId("theme-toggle").setAttribute("aria-pressed", String(theme === "light"));
 }
 byId("theme-toggle").addEventListener("click", () => { theme = theme === "dark" ? "light" : "dark"; try { localStorage.setItem("revmamad-theme", theme); } catch {} applyTheme(); });

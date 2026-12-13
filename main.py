@@ -12,13 +12,14 @@ import shutil
 import sys
 import textwrap
 from collections import Counter
+from copy import copy
 from dataclasses import replace
 from pathlib import Path
 
 from config.loader import AppConfig
 from utils.logger import setup_logger
 
-__version__ = "5.0.0-alpha.1"
+__version__ = "5.0.0-beta.1"
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 
@@ -63,6 +64,11 @@ def print_banner():
     art = [" ".join(glyphs[letter][row] for letter in "REVMAMAD").rstrip() for row in range(5)]
     color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
     start, end = ("\033[96m", "\033[0m") if color else ("", "")
+    if shutil.get_terminal_size(fallback=(40, 24)).lines < 22:
+        if width >= 31:
+            print(start + "\n".join(art) + end)
+        print(f"REVMAMAD v{__version__}")
+        return
     print()
     print(start + "=" * min(width, 40))
     if width >= 31:
@@ -169,6 +175,16 @@ def run_pipeline(config: AppConfig, export: bool = True, *, mode: str = "mtproto
     failed_sources = sum(row.get("status") == "error" for row in outcome.source_reports)
     if failed_sources:
         _message(f"Unavailable sources: {failed_sources}. Other feeds continued.")
+    if not outcome.summary["eligible"]:
+        if outcome.summary.get("collected") == 0:
+            if failed_sources and not any(r.get("fetched") for r in outcome.source_reports):
+                _message("No source could be downloaded. Check your connection and source settings.")
+            elif not outcome.summary.get("budget_exhausted"):
+                _message("No candidates found. Add a link or enable a source in the dashboard.")
+        elif outcome.summary.get("interrupted"):
+            _message("No qualifying results yet. Resume the saved scan to finish testing.")
+        else:
+            _message("No candidates passed all checks. Review the failure counts before retrying.")
     return PipelineResults(outcome)
 
 
@@ -330,9 +346,8 @@ def _cmd_recheck_unlocked(config: AppConfig, *, mode: str = "mtproto", limit: in
         )
     elif not candidate_file.is_file():
         raise ValueError("No saved recheck candidate file. Start a fresh recheck.")
-    prepared = replace(config, scan=replace(config.scan, source_health_enabled=False))
-    if hasattr(config, "_scan_controller"):
-        prepared._scan_controller = config._scan_controller
+    prepared = copy(config)
+    prepared.scan = replace(config.scan, source_health_enabled=False)
     source_type = WebSourceConfig if mode == "web" else SourceConfig
     selected_sources = [source_type("saved-top", "http_text", "file://" + str(candidate_file))]
     if mode == "web":
@@ -347,7 +362,6 @@ def _cmd_recheck_unlocked(config: AppConfig, *, mode: str = "mtproto", limit: in
 
 def transfer_pool(config, source_network, *, mode, limit=None):
     """Run the interrupted source pool from scratch on the selected network."""
-    from copy import copy
 
     from scan import _checkpoint_store, _load_checkpoint, _resume_pointer
     from utils.process_lock import OutputRootLock
@@ -445,6 +459,7 @@ def cmd_dashboard(config: AppConfig, *, open_browser: bool = True) -> bool:
             config.dashboard.port,
             folder,
             open_browser=open_browser,
+            max_age_seconds=config.output.proof_max_age_minutes * 60,
             **({"controller": controller} if controller is not None else {}),
         )
     except KeyboardInterrupt:
@@ -575,11 +590,14 @@ def _media_candidates(config, mode):
         raise ValueError("Saved observations do not match this network")
     if summary.get("provisional") or summary.get("interrupted"):
         raise ValueError("Complete the strict scan before media testing")
+    from utils.recheck_state import apply_rechecks
+
+    apply_rechecks(path.parent, document["rows"])
     results = []
     for row in document["rows"]:
         if not isinstance(row, dict):
             raise ValueError("Invalid observation row")
-        if row.get("verification_profile") != "telegram_session":
+        if row.get("verification_profile") != "telegram_session" or row.get("last_recheck_failed"):
             continue
         proxy = {
             key: row[key]
@@ -662,10 +680,17 @@ def cmd_top(config: AppConfig, n: int, *, mode: str = "mtproto"):
     if not data:
         print("The last export contains no verified proxies.")
         return
+    from utils.recheck_state import apply_rechecks
+
+    apply_rechecks(path.parent, data)
+    if any(isinstance(row, dict) and row.get("last_recheck_failed") for row in data):
+        _message("Omitting failed rechecks. Run recheck to test the saved list again.")
     qualified = []
     for index, proxy in enumerate(data, 1):
         if not isinstance(proxy, dict) or not isinstance(proxy.get("server"), str):
             raise ValueError(f"Invalid proxy entry {index} in {path}; regenerate the export.")
+        if proxy.get("last_recheck_failed"):
+            continue
         score = proxy.get("score")
         port = proxy.get("port")
         if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
@@ -688,11 +713,16 @@ def cmd_top(config: AppConfig, n: int, *, mode: str = "mtproto"):
             f"Skipped {len(data) - len(qualified)} saved entries without {evidence}. "
             f"Run: python main.py best10 --mode {mode} --count ALL"
         )
+    if any(row.get("provisional") for row in qualified[:n]):
+        _message("PROVISIONAL results from a stopped scan. Resume before relying on them.")
     for index, proxy in enumerate(qualified[:n], 1):
         port, score = proxy["port"], proxy["score"]
         latency = proxy.get("telegram_p95_ms") if mode != "web" else proxy.get("avg_latency_ms")
         metric = "Telegram RTT p95" if mode != "web" else "probe latency"
         print(f"{index:>3}. {proxy['server']}:{port} score={score:.3f} {metric}={latency} ms")
+        if proxy.get("recheck_p95_ms") is not None:
+            label = "SLOWER" if proxy["recheck_high_latency"] else "Latest"
+            print(f"   {label} recheck p95 {proxy['recheck_p95_ms']:.0f} ms")
         if mode == "telegram":
             from tester.secrets import decode_secret, normalize_server
             from utils.models import Proxy
@@ -743,13 +773,19 @@ def _network_name(value: str) -> str:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def _menu_mode() -> str | None:
-    value = input("Mode: 1) MTProto  2) Telegram links  3) HTTP / SOCKS  4) Telegram WEB  0) Back: ").strip()
+def _menu_mode(*, telegram_only=False) -> str | None:
+    options = {"1": "mtproto", "2": "telegram", "4": "webproxy"}
+    print("1) MTProto    2) t.me/proxy")
+    if not telegram_only:
+        options["3"] = "web"
+        print("3) HTTP / SOCKS")
+    print("4) Telegram WEB    0) Back")
+    value = input("Mode: ").strip()
     if value == "0":
         return None
-    if value not in ("1", "2", "3", "4"):
-        raise ValueError("Choose mode 1, 2, 3, 4, or 0 to return")
-    return {"1": "mtproto", "2": "telegram", "3": "web", "4": "webproxy"}[value]
+    if value not in options:
+        raise ValueError("Choose one of the displayed modes or 0 to return")
+    return options[value]
 
 
 def _error(exc: Exception, config: AppConfig | None = None):
@@ -784,34 +820,55 @@ def choose_count(mode: str):
         print("Invalid choice. Type 0, 1 (ALL), or 2.")
 
 
+def _show_home(config):
+    scan = config.scan
+    minutes = f"{scan.time_budget_seconds / 60:g} min" if scan.time_budget_seconds else "no timer"
+    data = f"{scan.data_budget_bytes / 1048576:g} MiB" if scan.data_budget_bytes else "no data cap"
+    print(f"Network: {scan.network}")
+    print(f"Limits: {minutes} / {data}")
+    quick_seconds = min(scan.time_budget_seconds or 120, 120)
+    quick_bytes = min(scan.data_budget_bytes or 8 * 1048576, 8 * 1048576)
+    print(f"S) Quick MTProto  {quick_seconds:g}s / {quick_bytes / 1048576:g} MiB")
+    print("1) MTProto    2) t.me/proxy")
+    print("3) HTTP/SOCKS  11) Telegram WEB")
+    print("4) Dashboard   7) Resume")
+    print("8) Network    18) Recheck")
+    print("L) Latest  M) More  6) Exit")
+
+
+def _quick_scan(config):
+    # A preset is per invocation. Never raise a stricter user-defined limit.
+    prepared = copy(config)
+    prepared.scan = replace(
+        config.scan,
+        resume=False,
+        time_budget_seconds=min(config.scan.time_budget_seconds or 120, 120),
+        data_budget_bytes=min(config.scan.data_budget_bytes or 8 * 1048576, 8 * 1048576),
+    )
+    return cmd_best10(prepared, mode="mtproto", limit=30)
+
+
+def _more_options():
+    print(" 5) Collect      9) History")
+    print("10) Retest list 12) Add WEB link")
+    print("13) Time limit  14) Diagnostics")
+    print("15) Sources     16) Media test")
+    print("17) Save settings")
+    print("19) Compare     20) Data limit")
+    print("21) Move queue   0) Back")
+    return input("Option: ").strip().lower()
+
+
 def interactive_menu(config: AppConfig, *, open_browser: bool = True):
     print_banner()
     while True:
-        print("\n1) MTProto - test and show TOP 10")
-        print("2) Telegram Web Link - https://t.me/proxy - TOP 10")
-        print("3) HTTP / SOCKS - internet proxy - TOP 10")
-        print("4) Open local web dashboard")
-        print("5) Collect candidates (no testing)")
-        print("6) Exit")
-        print("7) Resume the last interrupted scan")
-        print(f"8) Network profile: {config.scan.network}")
-        print("9) View network history")
-        print("10) Recheck saved top connections")
-        print("11) Test Telegram WEB proxies (tg://webproxy)")
-        print("12) Add a Telegram WEB link")
-        print(
-            f"13) Testing time: {config.scan.time_budget_seconds / 60 if config.scan.time_budget_seconds else 'unlimited'} minutes"
-        )
-        print("14) Local diagnostics / عیب‌یابی محلی")
-        print("15) Personal sources / منابع شخصی")
-        print("16) Optional media test / تست اختیاری دانلود")
-        print("17) Save settings / ذخیره تنظیمات شخصی")
-        print("18) Quick recheck / بازآزمایی سریع")
-        print("19) Compare / مقایسه")
-        print("20) Data budget / سقف مصرف اسکن")
-        print("21) Test a saved queue on this network / آزمون صف روی شبکه فعلی")
+        _show_home(config)
         try:
-            choice = input("\nChoose (1-21): ").strip()
+            choice = input("Choose (1-21): ").strip().lower()
+            if choice in ("m", "more", "?"):
+                choice = _more_options()
+                if choice == "0":
+                    continue
         except EOFError:
             _message("No keyboard input. Run a direct command, e.g. python main.py best10")
             return
@@ -819,7 +876,15 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
             print("\nBye!")
             return
         try:
-            if choice in ("1", "2", "3", "11"):
+            if choice in ("s", "quick"):
+                _quick_scan(config)
+            elif choice in ("l", "latest"):
+                mode = _menu_mode()
+                if mode:
+                    cmd_top(config, 10, mode=mode)
+            elif choice in ("1", "2", "3", "11"):
+                if choice == "2":
+                    print("Telegram Web Link (MTProto, HTTPS)")
                 mode = {"1": "mtproto", "2": "telegram", "3": "web", "11": "webproxy"}[choice]
                 count = choose_count(mode)
                 if count != "back":
@@ -837,7 +902,7 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                     )
                 elif mode_choice != "0":
                     print("Invalid choice. Returning to the menu.")
-            elif choice == "6":
+            elif choice in ("6", "0"):
                 print("Bye!")
                 return
             elif choice == "7":
@@ -876,6 +941,8 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                 duration = input("Testing minutes: 3 / 10 / 20 / custom; 0 = unlimited: ").strip()
                 config.scan.time_budget_seconds = None if duration == "0" else _minutes(duration) * 60
                 config.scan.validate()
+                if config.scan.time_budget_seconds:
+                    print(f"13) Testing time: {config.scan.time_budget_seconds / 60:g} minutes")
             elif choice == "14":
                 cmd_doctor(config)
             elif choice == "15":
@@ -885,7 +952,7 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                     _message(f"{row['id'][:12]} | {row['mode']} | {row['name']} | enabled={row['enabled']}")
                 _message("Manage sources in the local dashboard or with: python main.py sources --help")
             elif choice == "16":
-                mode = _menu_mode()
+                mode = _menu_mode(telegram_only=True)
                 if mode:
                     link = input("Public test-file message link (0 = back): ").strip()
                     if link != "0":
@@ -899,13 +966,13 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                 from utils.settings import save_settings
 
                 save_settings(config)
-                _message("Personal settings saved; tracked product files were preserved.")
+                print("17) Save settings - done")
             elif choice in ("18", "19"):
                 from utils.quick_choice import compare_choices, print_choice, quick_choice
 
-                mode = _menu_mode()
+                mode = _menu_mode(telegram_only=True)
                 if mode:
-                    goal = input("Goal (message/download): ").strip() or "message"
+                    goal = input("Goal [message] / download: ").strip().lower() or "message"
                     action = quick_choice if choice == "18" else compare_choices
                     print_choice(action(config, mode=mode, goal=goal))
             elif choice == "20":
@@ -954,6 +1021,10 @@ def _minutes(value: str) -> float:
 def _activate_managed_runtime(argv):
     from utils.updater import UpdateError, _read, runtime_python
 
+    if (PROJECT_ROOT / ".revmamad" / "updates" / "windows-pending.json").is_file():
+        raise UpdateError(
+            "Windows ZIP update interrupted. Run update --rollback or repeat install.ps1 with the verified ZIP."
+        )
     pending = _read(PROJECT_ROOT / ".revmamad" / "updates" / "last.json")
     if pending and pending.get("phase") == "prepared":
         raise UpdateError("An update was interrupted. Run: python main.py update --rollback")
@@ -1057,7 +1128,8 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         default="list",
         choices=("list", "add", "manual", "import", "export", "enable", "disable", "save"),
     )
-    parser.add_argument("--file", type=Path, help="personal source import/export file")
+    parser.add_argument("--file", type=Path, help="personal sources file or local ZIP for update")
+    parser.add_argument("--sha256", help="expected SHA-256 for a local update --file")
     parser.add_argument("--source-id", help="source digest from sources --action list")
     parser.add_argument("--url", help="public source URL")
     parser.add_argument("--name", help="personal source name")
@@ -1086,6 +1158,15 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         "--no-prefilter", action="store_true", help="apply full strict tests to every selected candidate"
     )
     args = parser.parse_args(argv)
+    if args.sha256 is not None or (args.file is not None and args.command == "update"):
+        if (
+            args.command != "update"
+            or args.file is None
+            or args.rollback
+            or args.ref is not None
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", args.sha256 or "")
+        ):
+            parser.error("Use update --file ZIP --sha256 HASH with an optional --check only")
     if args.command == "field":
         parser.error("Use field as the first argument, e.g. field --help")
     if args.from_network and (args.command != "best10" or args.resume or not args.network):
@@ -1119,8 +1200,22 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
             _activate_managed_runtime(argv)
         personal_config = args.data_dir.expanduser().resolve() / "settings.yaml" if args.data_dir else None
         config = load_config(
-            args.config or (personal_config if personal_config and personal_config.is_file() else None)
+            args.config
+            or (
+                personal_config
+                if personal_config and personal_config.is_file()
+                else CONFIG_PATH
+                if args.data_dir
+                else None
+            )
         )
+        if (
+            args.config is None
+            and (personal_config or PROJECT_ROOT / ".revmamad/user-data/settings.yaml").is_file()
+        ):
+            from utils.settings import refresh_alpha_catalog
+
+            refresh_alpha_catalog(config)
         config._external_config = args.config is not None and args.config.resolve() != CONFIG_PATH.resolve()
         if args.data_dir:
             config._user_data_dir = args.data_dir.expanduser().resolve()
@@ -1226,6 +1321,7 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
                         check=args.check,
                         ref=args.ref,
                         output_folder=config.output.folder,
+                        **({"archive": args.file, "sha256": args.sha256} if args.file is not None else {}),
                     ),
                     indent=2,
                 )

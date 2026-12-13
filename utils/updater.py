@@ -209,10 +209,26 @@ def _record_valid(record):
     )
 
 
-def update(root: Path, *, rollback=False, check=False, ref=None, output_folder=None) -> dict:
+def update(
+    root: Path, *, rollback=False, check=False, ref=None, output_folder=None, archive=None, sha256=None
+) -> dict:
     from utils.process_lock import OutputRootLock
 
     root = root.resolve()
+    if not (root / ".git").exists() and (root / ".revmamad-windows-release").is_file():
+        from utils.windows_release import update_zip
+
+        if ref:
+            raise UpdateError("For Windows ZIP installs use --file ZIP --sha256 HASH instead of --ref")
+        return update_zip(
+            root, rollback=rollback, check=check, archive=archive, sha256=sha256, output_folder=output_folder
+        )
+    if archive is not None or sha256 is not None:
+        raise UpdateError("Local ZIP updates require an installation created by install.ps1")
+    if not (root / ".git").exists():
+        raise UpdateError(
+            "This is an unpacked source ZIP. Use install.ps1 for managed Windows updates or use a Git checkout."
+        )
     if Path(_git(root, "rev-parse", "--show-toplevel")).resolve() != root:
         raise UpdateError("Run updates from the repository root installation")
     managed = _managed(root)

@@ -175,9 +175,9 @@ sources:
   type: http_txt
   url: https://raw.githubusercontent.com/Argh94/Proxy-List/main/MTProto.txt
   enabled: true
-- name: tgproxypink/telegram-proxy-list/mtproto.txt
+- name: Naeamwen/proxy-list/MTProto.txt
   type: http_txt
-  url: https://raw.githubusercontent.com/tgproxypink/telegram-proxy-list/main/mtproto.txt
+  url: https://raw.githubusercontent.com/Naeamwen/proxy-list/main/MTProto.txt
   enabled: true
 - name: dubblebyte/free-mtproto-proxies/all_proxies.txt
   type: http_txt
@@ -265,26 +265,6 @@ web_sources:
 - name: databay-labs/free-proxy-list/socks5 (webfeed-11)
   type: http_txt
   url: https://raw.githubusercontent.com/databay-labs/free-proxy-list/master/socks5.txt
-  protocol: socks5
-  enabled: true
-- name: Moleway/Free-Proxy-List/http (webfeed-12)
-  type: http_txt
-  url: https://raw.githubusercontent.com/Moleway/Free-Proxy-List/main/http.txt
-  protocol: http
-  enabled: true
-- name: Moleway/Free-Proxy-List/https (webfeed-13)
-  type: http_txt
-  url: https://raw.githubusercontent.com/Moleway/Free-Proxy-List/main/https.txt
-  protocol: http
-  enabled: true
-- name: Moleway/Free-Proxy-List/socks4 (webfeed-14)
-  type: http_txt
-  url: https://raw.githubusercontent.com/Moleway/Free-Proxy-List/main/socks4.txt
-  protocol: socks4
-  enabled: true
-- name: Moleway/Free-Proxy-List/socks5 (webfeed-15)
-  type: http_txt
-  url: https://raw.githubusercontent.com/Moleway/Free-Proxy-List/main/socks5.txt
   protocol: socks5
   enabled: true
 - name: relayglass/free-proxy-list/http (webfeed-16)
@@ -530,6 +510,26 @@ web_sources:
 - name: iplocate/free-proxy-list/socks5 (webfeed-67)
   type: http_txt
   url: https://raw.githubusercontent.com/iplocate/free-proxy-list/main/protocols/socks5.txt
+  protocol: socks5
+  enabled: true
+- name: Dahono-com/free-proxy-list/http (webfeed-68)
+  type: http_txt
+  url: https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/http.txt
+  protocol: http
+  enabled: true
+- name: Dahono-com/free-proxy-list/https (webfeed-69)
+  type: http_txt
+  url: https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/https.txt
+  protocol: http
+  enabled: true
+- name: Dahono-com/free-proxy-list/socks4 (webfeed-70)
+  type: http_txt
+  url: https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks4.txt
+  protocol: socks4
+  enabled: true
+- name: Dahono-com/free-proxy-list/socks5 (webfeed-71)
+  type: http_txt
+  url: https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks5.txt
   protocol: socks5
   enabled: true
 

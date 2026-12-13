@@ -1,4 +1,25 @@
-# REVMAMAD 5.0.0-alpha.1
+# REVMAMAD 5.0.0-beta.1
+
+این بسته برای آزمون محلی است. برای اجرای همین ساخت از راهنمای ZIP ویندوز یا Termux در همین صفحه استفاده کنید. دستورهای آنلاین به محتوای منتشرشده در GitHub وابسته‌اند.
+
+- با `S` حداکثر ۳۰ مورد MTProto را در ۲ دقیقه و با سقف ۸ MiB امتحان کنید. سقف کوچک‌تر کاربر حفظ می‌شود. `L` نتایج ذخیره‌شده را بدون تست تازه نشان می‌دهد. `M` سایر گزینه‌ها را باز می‌کند و شماره‌های قبلی هم کار می‌کنند.
+- با `7` صف متوقف‌شده را ادامه دهید. برای آزمون مجدد همان فهرست از گزینهٔ `10` استفاده کنید. شکست بازآزمایی سریع لینک قبلی را کنار می‌گذارد. برای سنجش دوباره از گزینهٔ `10` یا یک اسکن تازه استفاده کنید.
+- رتبهٔ دانلود به دو دریافت هم‌اندازه با هش برابر و شواهد معتبر روی همان شبکه نیاز دارد. افزایش صدک ۹۵ به دست‌کم دو برابر و دست‌کم ۲۵۰ میلی‌ثانیه بیشتر از بررسی پیشین هشدار می‌دهد. این هشدار امتیاز را عوض نمی‌کند.
+- تنظیمات ذخیره‌شدهٔ آلفا با فهرست‌های پیش‌فرض دست‌نخورده، منابع جدید را هنگام اجرا می‌خوانند. فهرست سفارشی و فایل دستی حفظ می‌شوند. اگر فهرست را تغییر داده‌اید، تغییرات [منابع](docs/SOURCES.md) را بررسی کنید.
+
+## نصب ZIP بتا در ویندوز
+
+در پوشهٔ بسته، کنار `install.ps1` و ZIP و `SHA256SUMS.txt`، این فرمان‌ها را در PowerShell اجرا کنید. فایل‌ها را فقط از مبدأ مورد اعتماد بگیرید. مقدار هش را با گزارش ساخت مقایسه کنید.
+
+```powershell
+$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.1.zip'
+$hash = ((Get-Content .\SHA256SUMS.txt -First 1) -split '\s+')[0]
+& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta-win')
+```
+
+پس از نصب، `Run-REVMAMAD.cmd` را در پوشهٔ نصب اجرا کنید. راه‌اندازی دوباره به GitHub وابسته نیست. اجرای `.\Run-REVMAMAD.cmd update --check` فایل‌های نصب را بررسی می‌کند. برای بررسی بستهٔ بعدی، `--file $zip --sha256 $hash` را هم اضافه کنید. برای نصب، `--check` را بردارید. پس از ارتقای موفق، `.\Run-REVMAMAD.cmd update --rollback` ساخت قبلی را برمی‌گرداند. برای ترمیم فایل حذف‌شده همان بسته را با همان مسیر نصب دوباره اجرا کنید. تغییر وابستگی‌ها نیاز به نصب در پوشهٔ جداگانه دارد.
+
+## شروع کار
 
 این شاخه برای آزمون نسخهٔ ۵ است. در ترموکس نام شبکه را خودتان انتخاب کنید. برای نمونه، پس از یک اسکن موفق روی وای‌فای می‌توانید سه پیشنهاد تازه را دوباره بسنجید و لینک گزینهٔ اول را باز کنید.
 
@@ -23,7 +44,7 @@ python main.py field --help
 
 Test Telegram server identity, encrypted ping replies and independent reconnects through MTProto proxies. The default scan screens candidates, runs strict sessions, then retests up to twenty finalists for longer before recommending up to ten. Support Telegram WEB relays over certified HTTPS/WSS as an independent fourth mode. Export direct `tg://` links and Telegram HTTPS shares; test HTTP/SOCKS internet proxies separately. Adaptive workers, optional time budgets and local dashboard controls make long scans easier to manage. Stop with Ctrl+C, retain provisional evidence and resume a recent matching scan. Network profiles keep results and history separate.
 
-## نصب یک‌خطی روی Termux
+## نصب آنلاین شاخهٔ عمومی روی Termux
 
 این دستور را در Termux کپی کنید. نصب‌کننده فایل‌های نسخهٔ آزمایشی ۵ را از GitHub می‌گیرد، در پوشهٔ `Revmamad-v5-alpha` نصب می‌کند و منو را باز می‌کند.
 
@@ -33,7 +54,7 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 
 اگر Termux فرمان `curl` را پیدا نکرد، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-alpha && python launcher.py` را بزنید.
 
-## نصب یک‌خطی در PowerShell ویندوز
+## نصب آنلاین آلفای عمومی در ویندوز
 
 این دستور بستهٔ `5.0.0-alpha.1` را از GitHub دریافت می‌کند، هش ZIP را بررسی می‌کند و پس از نصب پیش‌نیازها منو را باز می‌کند. اگر Python 3.12 یا جدیدتر روی دستگاه پیدا نشود، نصب‌کننده برای نصب Python در حساب فعلی از WinGet استفاده می‌کند.
 
@@ -45,15 +66,15 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 
 ## نصب بستهٔ ZIP روی Termux
 
-فایل `REVMAMAD-v5.0.0-alpha.1.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
+فایل `REVMAMAD-v5.0.0-beta.1.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
 
 ```bash
 (
   set -e
   pkg install -y python python-pip git clang make pkg-config termux-exec
   cd "$(mktemp -d "$HOME/revmamad-v5.XXXXXX")"
-  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-alpha.1.zip" .
-  cd Revmamad-v5.0.0-alpha.1
+  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.1.zip" .
+  cd Revmamad-v5.0.0-beta.1
   sha256sum -c --quiet MANIFEST.sha256
   python -m pip install -r requirements-lite.txt
   python main.py selftest
@@ -68,6 +89,7 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 
 | Menu | Action |
 | --- | --- |
+| S / L / M | Short MTProto scan / latest saved results / more actions |
 | 1 | Strict MTProto checks; show and save up to ten eligible `tg://` links |
 | 2 | Scan Telegram Web Link; export `https://t.me/proxy?...` links |
 | 3 | Scan HTTP/SOCKS internet proxies |
@@ -87,7 +109,7 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 | 20 | Set the per-scan application data allowance |
 | 21 | Test a stopped queue on the currently selected network |
 
-Each scan offers **1 ALL / 2 Custom count / 0 Back**. A custom N limits unique candidates after deduplication and source interleaving; it does not request N successful results. ALL selects the whole collected pool. Default Telegram scans run a transport prefilter on that pool and full strict tests on its passing candidates; `--no-prefilter` applies full strict tests to every selected candidate. Large HTTP/SOCKS collections can take a long time, so start with a small N on a phone. The terminal shows stage, counts, approximate remaining time and failed attempts. Fewer than ten results means fewer passed verification and output filters.
+Each scan offers **1 ALL / 2 Custom count / 0 Back**. A custom N limits unique candidates after deduplication and rotation across publisher accounts, then feeds; it does not request N successful results. ALL selects the whole collected pool. Default Telegram scans run a transport prefilter on that pool and full strict tests on its passing candidates; `--no-prefilter` applies full strict tests to every selected candidate. Large HTTP/SOCKS collections can take a long time, so start with a small N on a phone. The terminal shows stage, counts, approximate remaining time and failed attempts. Fewer than ten results means fewer passed verification and output filters.
 
 Strict Telegram checks cost more than a TCP connection or `resPQ` response. Start with a small candidate count; MTProto concurrency defaults to 16, independently of the HTTP/SOCKS worker setting.
 

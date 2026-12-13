@@ -333,7 +333,7 @@ def test_legacy_nested_upgrade_keeps_existing_data_and_requests_separate_install
     run.checkout(layout="nested", gitfile=gitfile)
     run.run(layout="nested")
     assert run.result.returncode == 1
-    assert "separate v4 installation" in run.result.stderr
+    assert "separate v5 installation" in run.result.stderr
     assert not run.calls("pkg", "update") and not run.calls("git", "clone")
     assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep"
 

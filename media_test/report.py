@@ -6,11 +6,13 @@ import json
 import math
 import os
 import re
+import statistics
 import tempfile
 import time
 from pathlib import Path
 
-from media_test.models import MEDIA_POLICY, REPORT_SCHEMA
+from media_test.models import MEDIA_POLICY, MIB, REPORT_SCHEMA
+from utils.recheck_state import failures_since
 
 STATUSES = {
     "complete",
@@ -45,15 +47,67 @@ def _network(value):
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", value) else "default"
 
 
-def safe_report(document: dict) -> dict:
-    if not isinstance(document, dict) or document.get("schema_version") != REPORT_SCHEMA:
+def _check_measurements(row: dict, network: str, created: float, now: float, max_age_seconds: float) -> None:
+    """Only rank two completed measurements of the same bytes on this network."""
+    if row["status"] != "complete":
+        return
+    expiry = min(row["proof_expires_at"] or 0, created + min(1800, max_age_seconds))
+    row["proof_expires_at"] = expiry
+    pair = row["rounds"]
+    if not 0 < created <= now < expiry:
+        row["status"] = "expired_evidence"
+    elif (
+        row["network_profile"] != network
+        or type(row["completed_rounds"]) is not int
+        or row["completed_rounds"] != 2
+        or len(pair) != 2
+        or any(
+            item["status"] != "complete"
+            or not item["sha256"]
+            or type(item["bytes"]) is not int
+            or not 0 < item["bytes"] <= 8 * MIB
+            or type(item["stalls"]) is not int
+            or item["ttfb_ms"] is None
+            or not item["mbps"]
+            for item in pair
+        )
+    ):
+        row["status"] = "partial"
+    elif pair[0]["bytes"] != pair[1]["bytes"] or pair[0]["sha256"] != pair[1]["sha256"]:
+        row["status"] = "file_changed"
+    else:
+        row["stalls"] = sum(item["stalls"] for item in pair)
+        row["median_mbps"] = statistics.median(item["mbps"] for item in pair)
+        row["median_ttfb_ms"] = statistics.median(item["ttfb_ms"] for item in pair)
+
+
+def safe_report(document: dict, *, max_age_seconds: float = 1800) -> dict:
+    if (
+        not isinstance(document, dict)
+        or type(document.get("schema_version")) is not int
+        or document["schema_version"] != REPORT_SCHEMA
+    ):
         raise ValueError("Unsupported media report")
+    results = document.get("results", [])
+    requested = document.get("ranked_candidate_ids", [])
+    if (
+        not isinstance(results, list)
+        or not isinstance(requested, list)
+        or len(results) > 5
+        or len(requested) > 5
+    ):
+        raise ValueError("Malformed media report")
+    network = _network(document.get("network_profile"))
+    created = _number(document.get("created_at"))
     rows = []
-    for row in document.get("results", [])[:5]:
+    for row in results:
         if not isinstance(row, dict) or not _digest(row.get("candidate_id")):
             continue
+        raw_rounds = row.get("rounds", [])
+        if not isinstance(raw_rounds, list) or len(raw_rounds) > 2:
+            raise ValueError("Malformed media measurements")
         rounds = []
-        for item in row.get("rounds", [])[:2]:
+        for item in raw_rounds:
             if not isinstance(item, dict):
                 continue
             rounds.append(
@@ -85,27 +139,41 @@ def safe_report(document: dict) -> dict:
                 },
             }
         )
-    # Preserve measurements as historical evidence, but never present a stale
-    # protocol proof as a currently ranked recommendation when loading a file.
+        # Invalid network labels must not silently acquire a default profile.
+        if rows[-1]["status"] == "complete" and (
+            document.get("network_profile") != network or row.get("network_profile") != network
+        ):
+            rows[-1]["status"] = "partial"
+
     now = time.time()
     for row in rows:
-        if row["status"] == "complete" and (
-            row["proof_expires_at"] is None or row["proof_expires_at"] <= now
-        ):
-            row["status"] = "expired_evidence"
-    ids = {
-        row["candidate_id"] for row in rows if row["status"] == "complete" and row["completed_rounds"] == 2
-    }
+        _check_measurements(row, network, created, now, max_age_seconds)
+    if len({row["candidate_id"] for row in rows}) != len(rows):
+        raise ValueError("Ambiguous media report")
+    # Keep historical observations. Conflicting file prefixes cannot be compared.
+    complete = [row for row in rows if row["status"] == "complete"]
+    if len({(r["rounds"][0]["bytes"], r["rounds"][0]["sha256"]) for r in complete}) > 1:
+        for row in complete:
+            row["status"] = "file_changed"
+        complete = []
+    ranked = sorted(
+        (row for row in complete if row["candidate_id"] in requested),
+        key=lambda r: (r["stalls"], -r["median_mbps"], r["median_ttfb_ms"], r["candidate_id"]),
+    )
     status = document.get("status") if document.get("status") in STATUSES else "internal_error"
-    if status == "complete" and any(row["status"] == "expired_evidence" for row in rows):
-        status = "partial" if ids else "expired_evidence"
+    if status == "complete" and (not rows or len(complete) != len(rows)):
+        status = "partial"
+        if rows and all(row["status"] == "expired_evidence" for row in rows):
+            status = "expired_evidence"
+        elif not complete and any(row["status"] == "file_changed" for row in rows):
+            status = "file_changed"
     return {
         "schema_version": REPORT_SCHEMA,
         "policy": MEDIA_POLICY,
         "experimental": True,
         "status": status,
-        "created_at": _number(document.get("created_at")),
-        "network_profile": _network(document.get("network_profile")),
+        "created_at": created,
+        "network_profile": network,
         **{
             key: _number(document.get(key))
             for key in ("budget_bytes", "observed_bytes", "downloaded_bytes", "elapsed_seconds")
@@ -116,9 +184,7 @@ def safe_report(document: dict) -> dict:
             else "not_confirmed"
         ),
         "results": rows,
-        "ranked_candidate_ids": [
-            value for value in document.get("ranked_candidate_ids", [])[:5] if value in ids
-        ],
+        "ranked_candidate_ids": [row["candidate_id"] for row in ranked],
     }
 
 
@@ -138,11 +204,14 @@ def write_report(path, document: dict) -> None:
             os.unlink(temporary)
 
 
-def read_report(path) -> dict | None:
+def read_report(path, *, max_age_seconds: float = 1800) -> dict | None:
     try:
         path = Path(path)
         if not path.is_file() or path.stat().st_size > 100_000:
             return None
-        return safe_report(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError, KeyError):
+        report = safe_report(json.loads(path.read_text(encoding="utf-8")), max_age_seconds=max_age_seconds)
+        failed = failures_since(path.parent, report["created_at"])
+        report["ranked_candidate_ids"] = [key for key in report["ranked_candidate_ids"] if key not in failed]
+        return report
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
         return None

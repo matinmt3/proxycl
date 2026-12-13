@@ -1,6 +1,7 @@
 """Small stable launcher for an isolated validated update runtime."""
 
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +19,14 @@ def main():
             # main saves a stopped scan and returns to its interactive menu.
             os.chdir(root)
             return os.execv(sys.executable, arguments)
-        return subprocess.call(arguments, cwd=root)
+        # Both processes share the Windows console. Only main.py should
+        # act on Ctrl+C while it saves the scan and returns to the menu.
+        # A Python handler (not SIG_IGN) lets Windows deliver it to the child.
+        original = signal.signal(signal.SIGINT, lambda *_: None)
+        try:
+            return subprocess.call(arguments, cwd=root)
+        finally:
+            signal.signal(signal.SIGINT, original)
     except OSError as exc:
         print(str(exc), file=sys.stderr)
         return 1

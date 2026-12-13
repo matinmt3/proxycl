@@ -245,6 +245,14 @@ def test_favourite_add_uses_current_fresh_snapshot_not_client_proxy(config):
 def test_media_report_http_is_read_only_allowlisted_and_network_scoped(config):
     from pathlib import Path
 
+    measurement = {
+        "status": "complete",
+        "bytes": 512,
+        "sha256": "c" * 64,
+        "ttfb_ms": 31,
+        "mbps": 3,
+        "stalls": 0,
+    }
     document = {
         "schema_version": 1,
         "status": "complete",
@@ -260,7 +268,7 @@ def test_media_report_http_is_read_only_allowlisted_and_network_scoped(config):
                 "status": "complete",
                 "proof_expires_at": time.time() + 300,
                 "completed_rounds": 2,
-                "rounds": [],
+                "rounds": [measurement, dict(measurement)],
                 "password": "PRIVATE_PASSWORD",
             },
             {
@@ -269,7 +277,7 @@ def test_media_report_http_is_read_only_allowlisted_and_network_scoped(config):
                 "status": "complete",
                 "proof_expires_at": time.time() + 300,
                 "completed_rounds": 2,
-                "rounds": [],
+                "rounds": [measurement, dict(measurement)],
             },
         ],
         "ranked_candidate_ids": ["a" * 64, "b" * 64],

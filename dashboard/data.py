@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from config.loader import ScanConfig
 from tester.secrets import decode_secret, normalize_port, normalize_server
 from utils.evidence import saved_evidence_status
+from utils.recheck_state import apply_rechecks
 
 DEFAULT_OUTPUT_FOLDER = Path(__file__).resolve().parents[1] / "output"
 DEFAULT_DATA_FILE = DEFAULT_OUTPUT_FOLDER / "proxy.json"  # v2 compatibility
@@ -183,7 +184,9 @@ def _safe_action(row: dict, mode: str, *, require_secret: bool = False) -> str |
         return None
 
 
-def _rows(rows: list, mode: str, profile: str = "transport") -> list[dict]:
+def _rows(
+    rows: list, mode: str, profile: str = "transport", *, max_age_seconds: float | None = None
+) -> list[dict]:
     result = []
     for index, row in enumerate(rows, 1):
         if not isinstance(row, dict) or not isinstance(row.get("server"), str) or not row["server"]:
@@ -207,7 +210,16 @@ def _rows(rows: list, mode: str, profile: str = "transport") -> list[dict]:
         for field in (*SORT_FIELDS, "timeout_rate", "median_latency_ms", "jitter_ms", *SESSION_METRICS):
             item[field] = number(row.get(field))
         item["source"] = str(row.get("source") or "unknown")
-        item["evidence_status"] = saved_evidence_status(row)
+        # Verify the original timestamp tuple before applying the live setting.
+        # Both the browser timer and subsequent validation must see the same cap.
+        status = saved_evidence_status(row, max_age_seconds=max_age_seconds)
+        item["evidence_status"] = status
+        if status in ("expired", "fresh") and max_age_seconds is not None:
+            if max_age_seconds < row["proof_max_age_seconds"]:
+                item["proof_max_age_seconds"] = max_age_seconds
+                item["evidence_expires_at"] = row["oldest_observed_at"] + max_age_seconds
+        if status != "fresh" and "result_status" in item:
+            item["result_status"] = status
         if mode != "web":
             qualified = profile == "telegram_session" and _strict_qualified(row)
             item["verification_profile"] = "telegram_session" if qualified else "transport"
@@ -250,13 +262,17 @@ def _rows(rows: list, mode: str, profile: str = "transport") -> list[dict]:
     return result
 
 
-def load_data(path: Path) -> list[dict]:
+def load_data(path: Path, *, max_age_seconds: float | None = None) -> list[dict]:
     """Legacy v2 JSON-list reader retained for old callers."""
     try:
         rows = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError, RecursionError):
         return []
-    return _rows(rows, "mtproto") if isinstance(rows, list) else []
+    if not isinstance(rows, list):
+        return []
+    items = _rows(rows, "mtproto", max_age_seconds=max_age_seconds)
+    apply_rechecks(Path(path).parent, items)
+    return items
 
 
 def _empty(mode: str, state: str, message: str) -> dict:
@@ -297,8 +313,6 @@ def _validate_summary(summary: dict) -> None:
     skipped = summary.get("skipped", summary["selected"] - summary["tested"])
     if type(skipped) is not int or skipped != summary["selected"] - summary["tested"]:
         raise ValueError("Invalid skipped count")
-    if not interrupted and skipped:
-        raise ValueError("Unfinished scan cannot be marked complete")
     retries = summary.get("retry_count")
     if "retry_count" in summary and (type(retries) is not int or retries < 1):
         raise ValueError("Invalid retry count")
@@ -334,6 +348,26 @@ def _validate_summary(summary: dict) -> None:
         if field in summary and (type(summary[field]) is not int or summary[field] < 0):
             raise ValueError("Invalid staged scan count")
 
+    # A rejected screen is a finished decision, but contributes no strict
+    # sample. Only reconcile it when the whole staged run is accounted for.
+    if not interrupted and skipped:
+        reasons = summary.get("prefilter_failure_counts")
+        if (
+            summary.get("strategy") != "staged"
+            or summary.get("verification_profile") != "telegram_session"
+            or summary.get("stage") != "complete"
+            or summary.get("provisional") is not False
+            or summary.get("prefilter_tested") != summary["selected"]
+            or summary.get("prefilter_passed") != summary["tested"]
+            or summary.get("baseline_tested") != summary["tested"]
+            or summary.get("finalist_selected") != summary.get("finalist_completed")
+            or summary.get("unexamined_candidates", 0) != 0
+            or not isinstance(reasons, dict)
+            or any(type(n) is not int or n < 1 for n in reasons.values())
+            or sum(reasons.values()) != skipped
+        ):
+            raise ValueError("Unfinished scan cannot be marked complete")
+
 
 def _validate_health(rows: list) -> None:
     """A completed v3 snapshot must not label explicit failed metrics eligible."""
@@ -357,7 +391,9 @@ def _validate_health(rows: list) -> None:
             raise ValueError("Invalid result attempts")
 
 
-def _saved_snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
+def _saved_snapshot(
+    output_folder: str | Path, mode: str = "mtproto", *, max_age_seconds: float | None = None
+) -> dict:
     """Read summary and rows exactly once; never fall back across proxy modes."""
     mode = validate_mode(mode)
     root = Path(output_folder)
@@ -371,7 +407,7 @@ def _saved_snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
                 raw_legacy = json.loads(legacy.read_text(encoding="utf-8"))
                 if not isinstance(raw_legacy, list):
                     raise ValueError("Invalid legacy results")
-                rows = _rows(raw_legacy, mode)
+                rows = _rows(raw_legacy, mode, max_age_seconds=max_age_seconds)
                 if len(rows) != len(raw_legacy):
                     raise ValueError("Invalid legacy row")
             except (OSError, ValueError, UnicodeError, RecursionError):
@@ -442,17 +478,26 @@ def _saved_snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
             if (
                 not isinstance(report, dict)
                 or not isinstance(report.get("name"), str)
-                or report.get("status") not in ("ok", "empty", "error", "cooldown")
+                or report.get("status")
+                not in ("ok", "empty", "error", "cooldown", "budget_partial", "budget_skipped")
                 or type(report.get("count")) is not int
                 or report["count"] < 0
             ):
                 raise ValueError("Invalid source report")
+            if report["status"] in ("budget_partial", "budget_skipped") and (
+                report["count"] != 0
+                or raw["summary"].get("collection_complete") is not False
+                or raw["summary"].get("interrupted") is not True
+            ):
+                raise ValueError("Budget-limited source in a complete collection")
             safe = {key: report[key] for key in ("name", "status", "count")}
             if isinstance(report.get("error"), str):
                 safe["error"] = report["error"][:200]
             for key in ("checked", "qualified", "strict_qualified"):
                 if key in report:
-                    if type(report[key]) is not int or not 0 <= report[key] <= 100_000:
+                    if type(report[key]) is not int or not 0 <= report[key] <= (
+                        1_000_000 if mode == "web" else 100_000
+                    ):
                         raise ValueError("Invalid source quality count")
                     safe[key] = report[key]
             for key in ("cooldown_until", "cooldown_remaining_seconds"):
@@ -480,10 +525,12 @@ def _saved_snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
                     raise ValueError("Invalid source provenance count")
                 safe[key] = value
             reports.append(safe)
-        rows = _rows(raw["rows"], mode, profile)
+        rows = _rows(raw["rows"], mode, profile, max_age_seconds=max_age_seconds)
         if raw["summary"].get("provisional"):
             for row in rows:
                 row["provisional"] = True
+                if row["evidence_status"] == "fresh":
+                    row["result_status"] = "provisional"
         if len(rows) != len(raw["rows"]):
             raise ValueError("Invalid snapshot row")
         if raw["summary"]["eligible"] != len(rows) or raw["summary"]["displayed"] != min(10, len(rows)):
@@ -495,6 +542,7 @@ def _saved_snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
             summary.setdefault("transport_reachable", summary["verified"])
         summary.setdefault("interrupted", False)
         summary.setdefault("skipped", summary["selected"] - summary["tested"])
+        apply_rechecks(path.parent, rows)
         return {
             "version": 1,
             "mode": mode,
@@ -519,9 +567,11 @@ def _saved_snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
         )
 
 
-def snapshot(output_folder: str | Path, mode: str = "mtproto") -> dict:
+def snapshot(
+    output_folder: str | Path, mode: str = "mtproto", *, max_age_seconds: float | None = None
+) -> dict:
     """Return saved proof alongside separately validated progress and history."""
-    current = _saved_snapshot(output_folder, mode)
+    current = _saved_snapshot(output_folder, mode, max_age_seconds=max_age_seconds)
     folder = Path(output_folder)
     network = _folder_network(folder)
     current["network"] = network
@@ -580,21 +630,37 @@ def proxies(
     limit: int = 200,
     mode: str = "mtproto",
     protocol: str = "all",
+    *,
+    max_age_seconds: float | None = None,
 ):
     validate_mode(mode)
     path = Path(path)
     if path.suffix == ".json" and mode == "mtproto":
-        return filter_rows(load_data(path), search, sort_by, order, limit, mode, protocol)
-    current = snapshot(path, mode)
+        return filter_rows(
+            load_data(path, max_age_seconds=max_age_seconds), search, sort_by, order, limit, mode, protocol
+        )
+    current = snapshot(path, mode, max_age_seconds=max_age_seconds)
     return filter_rows(
         current["rows"], search, sort_by, order, limit, mode, protocol, current["state"] == "ready"
     )
 
 
 def row_stats(rows: list[dict], mode: str = "mtproto", preserve_rank: bool = False) -> dict:
-    healthy = [row for row in rows if (row["success_rate"] or 0) > 0]
+    # Retain historical counts for undated legacy exports. A dated result
+    # can only be recommended while its proof is current and unrevoked.
+    current = [
+        row
+        for row in rows
+        if (
+            row.get("evidence_status") == "fresh"
+            or (row.get("evidence_status") == "missing" and row.get("report_schema") is None)
+        )
+        and not row.get("last_recheck_failed")
+        and not row.get("provisional")
+    ]
+    healthy = [row for row in current if (row["success_rate"] or 0) > 0]
     latencies = [row["avg_latency_ms"] for row in healthy if row["avg_latency_ms"] is not None]
-    scored = [row for row in rows if row["score"] is not None]
+    scored = [row for row in current if row["score"] is not None]
     ordered = (
         scored
         if preserve_rank
@@ -616,16 +682,18 @@ def row_stats(rows: list[dict], mode: str = "mtproto", preserve_rank: bool = Fal
     }
 
 
-def stats(path: Path, mode: str = "mtproto"):
+def stats(path: Path, mode: str = "mtproto", *, max_age_seconds: float | None = None):
     validate_mode(mode)
     path = Path(path)
     if path.suffix == ".json" and mode == "mtproto":
-        return row_stats(load_data(path), mode)
-    current = snapshot(path, mode)
+        return row_stats(load_data(path, max_age_seconds=max_age_seconds), mode)
+    current = snapshot(path, mode, max_age_seconds=max_age_seconds)
     return row_stats(current["rows"], mode, current["state"] == "ready")
 
 
-def api_response(route: str, output_folder: Path, parameters: dict[str, list[str]]):
+def api_response(
+    route: str, output_folder: Path, parameters: dict[str, list[str]], *, max_age_seconds: float | None = None
+):
     """Shared query validation and data semantics for stdlib and FastAPI."""
     allowed = {"mode", "network"}
     if route == "/api/proxies":
@@ -643,7 +711,7 @@ def api_response(route: str, output_folder: Path, parameters: dict[str, list[str
         if base.parent.name == "networks" and _network_label(base.name):
             base = base.parent.parent
         output_folder = base if network == "default" else base / "networks" / network
-    current = snapshot(output_folder, mode)
+    current = snapshot(output_folder, mode, max_age_seconds=max_age_seconds)
     if route == "/api/snapshot":
         return current
     if route == "/api/stats":

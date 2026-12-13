@@ -93,7 +93,13 @@ def test_stdlib_server_http_routes_and_bad_queries(records):
 def test_termux_browser_opener(monkeypatch):
     calls = []
     monkeypatch.setattr(server.shutil, "which", lambda name: "/bin/termux-open-url")
-    monkeypatch.setattr(server.subprocess, "Popen", lambda args, **kwargs: calls.append(args))
+
+    def opened(args, **kwargs):
+        calls.append(args)
+        assert kwargs["timeout"] > 0
+        return server.subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(server.subprocess, "run", opened)
     assert server.open_dashboard("http://127.0.0.1:8000")
     assert calls == [["/bin/termux-open-url", "http://127.0.0.1:8000"]]
 

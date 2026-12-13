@@ -22,9 +22,10 @@ ASSETS = Path(__file__).resolve().parent
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, output_folder: Path, controller=None, **kwargs):
+    def __init__(self, *args, output_folder: Path, controller=None, max_age_seconds=None, **kwargs):
         self.output_folder = output_folder
         self.controller = controller
+        self.max_age_seconds = max_age_seconds
         super().__init__(*args, **kwargs)
 
     def _json(self, status, body):
@@ -63,11 +64,15 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         )
-        self.end_headers()
+        self._write_content(content)
+
+    def _write_content(self, content):
+        # A tab change may cancel an in-flight response on either platform.
         try:
+            self.end_headers()
             self.wfile.write(content)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except ConnectionError:
+            self.close_connection = True
 
     def _control_origin(self, *, post=False):
         """Exact bound authority prevents DNS rebinding; no CORS or URL tokens."""
@@ -164,7 +169,10 @@ class Handler(BaseHTTPRequestHandler):
             elif request.path in ("/api/snapshot", "/api/stats", "/api/proxies"):
                 content = json.dumps(
                     data.api_response(
-                        request.path, self.output_folder, parse_qs(request.query, keep_blank_values=True)
+                        request.path,
+                        self.output_folder,
+                        parse_qs(request.query, keep_blank_values=True),
+                        max_age_seconds=self.max_age_seconds,
                     ),
                     allow_nan=False,
                 ).encode("utf-8")
@@ -189,17 +197,15 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         )
-        self.end_headers()
-        try:
-            self.wfile.write(content)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        self._write_content(content)
 
     def log_message(self, format, *args):
         logger.debug(format, *args)
 
 
-def create_server(host: str, port: int, output_folder: str | Path, controller=None) -> ThreadingHTTPServer:
+def create_server(
+    host: str, port: int, output_folder: str | Path, controller=None, *, max_age_seconds=None
+) -> ThreadingHTTPServer:
     if controller is not None:
         try:
             loopback = ipaddress.ip_address(host).is_loopback
@@ -208,7 +214,10 @@ def create_server(host: str, port: int, output_folder: str | Path, controller=No
         if not loopback:
             raise ValueError("Dashboard scan controls require a loopback address such as 127.0.0.1")
     server = ThreadingHTTPServer(
-        (host, port), partial(Handler, output_folder=Path(output_folder), controller=controller)
+        (host, port),
+        partial(
+            Handler, output_folder=Path(output_folder), controller=controller, max_age_seconds=max_age_seconds
+        ),
     )
     server.daemon_threads = True
     return server
@@ -219,16 +228,32 @@ def open_dashboard(url: str) -> bool:
     try:
         termux_opener = shutil.which("termux-open-url")
         if termux_opener:
-            subprocess.Popen([termux_opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
+            result = subprocess.run(
+                [termux_opener, url],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=6,
+                check=False,
+            )
+            return result.returncode == 0
         return bool(webbrowser.open(url))
-    except (OSError, webbrowser.Error):
-        logger.warning("Could not open the browser automatically. Open %s manually.", url)
+    except (OSError, webbrowser.Error, subprocess.TimeoutExpired):
+        logger.warning("Could not open a handler automatically. Copy the address from the terminal.")
         return False
 
 
-def run(host: str, port: int, output_folder: str | Path, open_browser: bool = True, controller=None):
-    with create_server(host, port, output_folder, controller=controller) as server:
+def run(
+    host: str,
+    port: int,
+    output_folder: str | Path,
+    open_browser: bool = True,
+    controller=None,
+    *,
+    max_age_seconds=None,
+):
+    with create_server(
+        host, port, output_folder, controller=controller, max_age_seconds=max_age_seconds
+    ) as server:
         browser_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
         if ":" in browser_host:
             browser_host = f"[{browser_host}]"

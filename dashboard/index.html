@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>REVMAMAD — Proxy Radar</title>
+  <title>REVMAMAD 5 · آزمون پروکسی</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/dashboard.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#proxy-panel">رفتن به نتایج</a>
+  <a class="skip-link" href="#results-title">رفتن به نتایج</a>
   <main class="shell">
     <header class="topbar">
       <div class="brand">
@@ -18,62 +18,109 @@
           <path d="M24 3v21l15 15M3 24h12M24 36v9M36 24h9"/>
           <circle class="radar-dot" cx="24" cy="24" r="3"/>
         </svg>
-        <div><p class="eyebrow">رادار محلی پروکسی <span class="version">V4 PREVIEW</span></p><h1>REVMAMAD</h1></div>
+        <div><h1 dir="ltr">REVMAMAD</h1><p class="eyebrow">آزمون محلی <span class="version" dir="ltr">5.0.0-beta.1</span></p></div>
       </div>
       <div class="toolbar">
-        <button id="theme-toggle" class="button quiet" type="button" aria-pressed="false">حالت روشن</button>
-        <button id="refresh" class="button" type="button">تازه‌سازی</button>
-        <button id="pause" class="button quiet" type="button" aria-pressed="false">توقف به‌روزرسانی</button>
+        <button id="theme-toggle" class="button quiet" type="button" aria-pressed="false" title="حالت روشن">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/></svg><span>حالت روشن</span>
+        </button>
+        <button id="refresh" class="button quiet" type="button" title="تازه‌سازی">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M5 9a8 8 0 0 1 14-1l1 3M4 13l1 3a8 8 0 0 0 14-1"/></svg><span>تازه‌سازی</span>
+        </button>
+        <button id="pause" class="button quiet" type="button" aria-pressed="false" title="توقف به‌روزرسانی">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path class="pause-icon" d="M8 5v14M16 5v14"/><path class="play-icon" d="M6 4v16l13-8z"/></svg><span>توقف به‌روزرسانی</span>
+        </button>
       </div>
     </header>
 
     <div class="mode-tabs" role="tablist" aria-label="نوع پروکسی">
-      <button id="tab-mtproto" type="button" role="tab" aria-selected="true" aria-controls="proxy-panel" data-mode="mtproto">MTProto <span>تلگرام</span></button>
-      <button id="tab-webproxy" type="button" role="tab" aria-selected="false" aria-controls="proxy-panel" tabindex="-1" data-mode="webproxy">Telegram WEB Proxy <span>WSS · t.me/webproxy</span></button>
-      <button id="tab-web" type="button" role="tab" aria-selected="false" aria-controls="proxy-panel" tabindex="-1" data-mode="web">HTTP / SOCKS <span>آزمون وب</span></button>
+      <button id="tab-mtproto" type="button" role="tab" aria-selected="true" aria-controls="proxy-panel" data-mode="mtproto"><b dir="ltr">MTProto</b><span>تلگرام</span></button>
+      <button id="tab-webproxy" type="button" role="tab" aria-selected="false" aria-controls="proxy-panel" tabindex="-1" data-mode="webproxy" aria-label="Telegram WEB Proxy"><b dir="ltr">WEB</b><span>تلگرام آزمایشی</span></button>
+      <button id="tab-web" type="button" role="tab" aria-selected="false" aria-controls="proxy-panel" tabindex="-1" data-mode="web"><b dir="ltr">HTTP/SOCKS</b><span>اینترنت</span></button>
     </div>
 
     <section id="proxy-panel" role="tabpanel" aria-labelledby="tab-mtproto" tabindex="-1">
+      <section id="scan-controls" class="scan-controls" aria-labelledby="control-title" hidden>
+        <div class="progress-heading">
+          <h2 id="control-title">آزمون روی این دستگاه</h2>
+          <span id="control-state" class="pill neutral">آماده</span>
+        </div>
+        <div class="control-fields scan-fields">
+          <div class="field"><label for="control-network">نام شبکه</label>
+            <input id="control-network" value="default" maxlength="32" pattern="[A-Za-z0-9_\-]{1,32}" autocomplete="off" spellcheck="false" aria-describedby="network-help" dir="ltr">
+          </div>
+          <div class="field"><label for="control-data-mib">سقف مصرف (MiB)</label>
+            <input id="control-data-mib" type="number" min="1" max="8589934591" step="1" inputmode="numeric" placeholder="طبق تنظیمات" value="8" aria-describedby="data-help" dir="ltr">
+          </div>
+          <div class="field scope-field"><label for="control-scope">محدودهٔ آزمون</label>
+            <select id="control-scope">
+              <option value="2">سریع · ۲ دقیقه</option>
+              <option value="all">ALL · همهٔ پروکسی‌ها</option>
+              <option value="count">تعداد دلخواه</option>
+              <option value="minutes">زمان دلخواه</option>
+              <option value="3">۳ دقیقه</option>
+              <option value="10">۱۰ دقیقه</option>
+              <option value="20">۲۰ دقیقه</option>
+            </select>
+          </div>
+          <div class="field amount-field" id="control-count-field" hidden>
+            <label for="control-count">تعداد پروکسی</label>
+            <input id="control-count" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="100" dir="ltr">
+          </div>
+          <div class="field amount-field" id="control-minutes-field" hidden>
+            <label for="control-minutes">زمان به دقیقه</label>
+            <input id="control-minutes" type="number" min="0.01" max="1440" step="any" inputmode="decimal" value="5" dir="ltr">
+          </div>
+          <button id="control-start" class="button primary run" type="button" disabled>شروع سریع</button>
+          <button id="control-stop" class="button danger run" type="button" disabled hidden>توقف و ذخیره</button>
+        </div>
+        <p id="control-feedback" class="control-feedback" role="status" aria-live="polite" aria-atomic="true">شبکه را نام‌گذاری کنید و ترمینال را باز نگه دارید.</p>
+        <details class="scan-guide">
+          <summary>راهنمای شبکه و مصرف</summary>
+          <p id="network-help">برای هر اینترنت یک نام انگلیسی مثل wifi یا mobile انتخاب کنید. نتیجه‌ها برای هر نام جداگانه ذخیره می‌شوند.</p>
+          <p id="data-help">سقف مصرف در هر شروع یا ادامه از نو محاسبه می‌شود. سربار شبکه در این عدد نمی‌آید. خالی گذاشتن فیلد، تنظیمات ترمینال را اعمال می‌کند. بازآزمایی جداگانه از بودجهٔ ترمینال استفاده می‌کند.</p>
+          <p>عدد دلخواه تعداد نامزدهای آزمون است. در نهایت حداکثر ده نتیجهٔ واجد شرایط می‌بینید.</p>
+        </details>
+        <div class="resume-controls">
+          <label for="control-resume-kind">ادامهٔ آزمون قبلی</label>
+          <select id="control-resume-kind"><option value="best10">اسکن قبلی</option><option value="recheck">بازآزمایی قبلی</option></select>
+          <button id="control-resume" class="button quiet" type="button">ادامه</button>
+          <button id="control-recheck" class="button quiet" type="button">بازآزمایی بهترین‌ها</button>
+        </div>
+      </section>
+      <section class="scan-progress" id="progress-panel" aria-labelledby="progress-title" hidden>
+        <div class="progress-heading"><h3 id="progress-title">روند آزمون</h3><span id="network-label" class="pill neutral">شبکه: default</span></div>
+        <label id="progress-label" for="scan-progress">اسکن فعالی گزارش نشده</label>
+        <progress id="scan-progress" max="1" value="0">0%</progress>
+        <p id="progress-meta" class="muted" aria-live="polite"></p>
+      </section>
+
       <div class="snapshot-heading">
         <div><p class="eyebrow" id="mode-label">پروکسی تلگرام</p><h2 id="mode-title">بهترین اتصال‌های MTProto شما</h2></div>
         <span class="pill" id="connection-state">نتایج محلی</span>
       </div>
-      <p id="mode-description" class="description">آزمون هویت سرور تلگرام، پینگ رمز‌شده و اتصال‌های مجدد مستقل.</p>
-      <p id="verification-status" class="measurement-note" role="status">نتایج قدیمی برای تأیید دقیق به آزمون دوباره نیاز دارند.</p>
-      <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true">Loading the last saved scan…</p>
-      <p id="partial-note" class="partial-note" hidden>اسکن متوقف شده؛ نتایج موقت هستند.</p>
+      <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true">در حال دریافت نتایج ذخیره‌شده…</p>
+      <p id="partial-note" class="partial-note" hidden></p>
+      <details class="scan-guide method">
+        <summary>این آزمون چه چیزی را می‌سنجد؟</summary>
+        <p id="mode-description" class="description">آزمون هویت سرور تلگرام، پینگ رمز‌شده و اتصال‌های مجدد مستقل.</p>
+        <p id="verification-status" class="measurement-note" role="status">نتایج قدیمی به آزمون دوباره نیاز دارند.</p>
+        <p class="verification-note" id="verification-note"></p>
+      </details>
 
-      <section class="scan-progress" aria-labelledby="progress-title">
-        <div class="progress-heading"><h3 id="progress-title">روند آزمون</h3><span id="network-label" class="pill neutral">شبکه: default</span></div>
-        <label id="progress-label" for="scan-progress">اسکن فعالی گزارش نشده</label>
-        <progress id="scan-progress" max="1" value="0">0%</progress>
-        <p id="progress-meta" class="muted" aria-live="polite">روند اسکن جاری در این قسمت نمایش داده می‌شود.</p>
-      </section>
-
-      <section id="scan-controls" class="scan-controls" aria-labelledby="control-title" hidden>
-        <div class="progress-heading"><h3 id="control-title">آزمون روی همین دستگاه</h3><span id="control-state" class="pill neutral">آماده</span></div>
-        <p class="measurement-note">ترمینال را باز نگه دارید. گروه انتخاب‌شده جداگانه آزمایش می‌شود و هنگام توقف، آزمون‌های کامل‌شده ذخیره می‌شوند.</p>
-        <div class="control-fields">
-          <div class="field"><label for="control-network">نام شبکه</label><input id="control-network" value="default" maxlength="32" pattern="[A-Za-z0-9_-]{1,32}" autocomplete="off" spellcheck="false" aria-describedby="network-help"><small id="network-help" class="muted">نام دلخواه شما، مانند wifi یا mobile.</small></div>
-          <div class="field"><label for="control-scope">مقدار آزمون</label><select id="control-scope"><option value="all">ALL · همهٔ پروکسی‌ها</option><option value="count">تعداد دلخواه</option><option value="3">۳ دقیقه</option><option value="10">۱۰ دقیقه</option><option value="20">۲۰ دقیقه</option></select></div>
-          <div class="field" id="control-count-field" hidden><label for="control-count">پروکسی برای آزمون</label><input id="control-count" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="100"></div>
-          <div class="field"><label for="control-data-mib">سقف دادهٔ شروع یا ادامه (MiB)</label><input id="control-data-mib" type="number" min="1" max="8589934591" step="1" inputmode="numeric" placeholder="طبق تنظیمات"><small class="muted">مصرف برنامه در همین اجرا، بدون سربار شبکه</small></div>
-          <div class="field"><label for="control-resume-kind">ادامهٔ ذخیره‌شده</label><select id="control-resume-kind"><option value="best10">اسکن</option><option value="recheck">بازآزمایی</option></select></div>
-        </div>
-        <div class="control-actions"><button id="control-start" class="button primary" type="button">شروع آزمون</button><button id="control-stop" class="button danger" type="button" disabled>توقف و ذخیره</button><button id="control-resume" class="button quiet" type="button">ادامهٔ ذخیره‌شده</button><button id="control-recheck" class="button quiet" type="button">بازآزمایی بهترین‌ها</button></div>
-        <p id="control-feedback" class="control-feedback" role="status" aria-live="polite" aria-atomic="true">کنترل‌ها فقط در نشانی محلی همین دستگاه در دسترس هستند.</p>
-        <div id="quick-panel">
-          <h3>انتخاب برای تلگرام</h3>
-          <div class="control-fields">
-            <div class="field"><label for="choice-goal">کاربرد اتصال</label><select id="choice-goal"><option value="message">پاسخ‌گویی به پیام</option><option value="download">دانلود مدیا</option></select></div>
+      <section id="quick-panel" class="scan-controls" aria-labelledby="quick-title" hidden>
+        <div class="quick-heading">
+          <h3 id="quick-title">انتخاب برای تلگرام</h3>
+          <div class="field"><label for="choice-goal">کاربرد اتصال</label>
+            <select id="choice-goal"><option value="message">پاسخ‌گویی به پیام</option><option value="download">دانلود مدیا</option></select>
           </div>
-          <p class="measurement-note">تا سه اتصال تازهٔ همین شبکه را مقایسه کنید. برای انتخاب دستی، دکمهٔ مقایسه روی کارت نتایج را بزنید. بازآزمایی سریع، سه گزینهٔ برتر کاربرد انتخابی را دوباره در تلگرام می‌سنجد.</p>
-          <div class="control-actions">
-            <button id="compare-choices" type="button" class="button quiet">مقایسهٔ سه اتصال</button>
-            <button id="control-quick-open" type="button" class="button primary">بازآزمایی و دریافت لینک</button>
-          </div>
-          <div id="choice-result" class="source-list" role="status" aria-live="polite"></div>
         </div>
+        <p class="measurement-note" id="quick-hint">سه اتصال تازهٔ همین شبکه را بسنجید یا از کارت‌ها انتخاب کنید.</p>
+        <div class="control-actions">
+          <button id="control-quick-open" type="button" class="button primary">بازآزمایی و دریافت لینک</button>
+          <button id="compare-choices" type="button" class="button quiet">مقایسهٔ سه اتصال</button>
+        </div>
+        <div id="choice-result" class="source-list" role="status" aria-live="polite"></div>
       </section>
 
       <div class="snapshot-info">
@@ -95,13 +142,13 @@
       </div>
 
       <section class="results-section" aria-labelledby="results-title">
-        <div class="section-heading"><h2 id="results-title">بهترین نتایج تأییدشده</h2><p id="result-count" class="muted">حداکثر ۱۰ نتیجه</p></div>
+        <div class="section-heading"><h2 tabindex="-1" id="results-title">بهترین نتایج تأییدشده</h2><p id="result-count" class="muted">حداکثر ۱۰ نتیجه</p></div>
         <div class="filters">
           <div class="field search-field"><label for="search">جست‌وجو</label><input id="search" type="search" placeholder="سرور یا نام منبع" autocomplete="off"></div>
           <div class="field"><label for="sortBy">ترتیب نتایج</label><select id="sortBy"><option value="score">بهترین رتبه</option><option id="telegram-rtt-sort" value="telegram_p95_ms">کمترین پینگ p95 تلگرام</option><option id="probe-duration-sort" value="avg_latency_ms">زمان آزمون (تشخیصی)</option><option value="success_rate">بیشترین موفقیت نمونه‌ها</option><option id="consistency-sort" value="stability">ثبات آزمون (تشخیصی)</option></select></div>
           <div class="field" id="protocol-field" hidden><label for="protocol">پروتکل</label><select id="protocol"><option value="all">همهٔ پروتکل‌ها</option><option value="http">HTTP</option><option value="https">HTTPS · TLS to proxy</option><option value="socks4">SOCKS4</option><option value="socks5">SOCKS5</option></select></div>
           <div class="field" id="link-format-field"><label for="link-format">قالب لینک MTProto</label><select id="link-format"><option value="tg">tg://proxy</option><option value="https">https://t.me/proxy</option></select></div>
-          <div class="field"><label for="limit">نمایش</label><select id="limit"><option value="10">۱۰ تای برتر</option></select></div>
+          <div class="field" hidden><label for="limit">نمایش</label><select id="limit"><option value="10">۱۰ تای برتر</option></select></div>
         </div>
         <ol id="results" class="results" aria-label="نتایج پروکسی"></ol>
         <div id="empty-state" class="empty-state">
@@ -127,18 +174,18 @@
       <details class="health" id="media-panel"><summary>گزارش آزمون اختیاری مدیا</summary><p class="measurement-note">ورود حساب فقط در ترمینال انجام می‌شود. این بخش فقط گزارش بدون اطلاعات حساب را نمایش می‌دهد.</p><div id="media-report" class="source-list">گزارشی موجود نیست.</div></details>
 
       <aside class="terminal-hint" aria-label="اجرای آزمون در ترمینال">
-        <div><strong id="terminal-title">فرمان‌های ترمینال</strong><p id="terminal-description">این داشبورد نتایج ذخیره‌شده را نشان می‌دهد. ترمینال آن را باز نگه دارید.</p></div>
+        <div><strong id="terminal-title">فرمان‌های ترمینال</strong><p id="terminal-description">این داشبورد نتایج ذخیره‌شده را نشان می‌دهد. ترمینال را باز نگه دارید.</p></div>
         <code id="scan-command" dir="ltr">python main.py best10 --mode mtproto --count ALL</code>
         <button id="copy-command" class="button quiet" type="button">کپی فرمان</button>
         <div class="terminal-followups"><button id="copy-resume" class="button quiet" type="button" hidden>کپی فرمان ادامه</button><button id="copy-recheck" class="button quiet" type="button">کپی فرمان بازآزمایی</button></div>
       </aside>
-      <p class="verification-note" id="verification-note">پینگ تلگرام زمان پاسخ رمز‌شده است. سرعت دانلود در آزمون اختیاری مدیا جدا سنجیده می‌شود.</p>
+
     </section>
     <footer>REVMAMAD <span>پردازش محلی · آزمون جداگانه · شواهد قابل بررسی</span></footer>
   </main>
 
   <dialog id="copy-dialog" aria-labelledby="copy-title">
-    <form method="dialog"><h2 id="copy-title">کپی اتصال</h2><p>Automatic copying is unavailable. Select this text and use your device’s Copy action.</p><label for="copy-text">متن اتصال</label><textarea id="copy-text" readonly rows="5" dir="ltr"></textarea><button class="button" type="submit">بستن</button></form>
+    <form method="dialog"><h2 id="copy-title">کپی اتصال</h2><p>کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کنید.</p><label for="copy-text">متن اتصال</label><textarea id="copy-text" readonly rows="5" dir="ltr"></textarea><button class="button" type="submit">بستن</button></form>
   </dialog>
   <noscript><p class="noscript">برای نمایش نتایج محلی، جاوااسکریپت را فعال کنید. فایل‌های داشبورد روی همین دستگاه هستند.</p></noscript>
 </body>

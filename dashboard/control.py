@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import math
 import secrets
 import threading
 import time
@@ -57,6 +58,16 @@ class ScanController:
             return {
                 "enabled": not self._closed,
                 "network": self._config.scan.network,
+                "default_data_mib": (
+                    self._config.scan.data_budget_bytes // 1048576
+                    if self._config.scan.data_budget_bytes
+                    else None
+                ),
+                "default_minutes": (
+                    self._config.scan.time_budget_seconds / 60
+                    if self._config.scan.time_budget_seconds
+                    else None
+                ),
                 "job": job,
             }
 
@@ -108,8 +119,10 @@ class ScanController:
             or not 1 <= data_mib <= (2**53 - 1) // 1048576
         ):
             raise ControlError("A start or resume budget must be a positive whole number of MiB")
-        if minutes is not None and (type(minutes) is not int or minutes not in (3, 10, 20)):
-            raise ControlError("Choose a 3, 10 or 20 minute scan")
+        if minutes is not None and (
+            type(minutes) not in (int, float) or not 0.01 <= minutes <= 1440 or not math.isfinite(minutes)
+        ):
+            raise ControlError("Choose 0.01 to 1440 minutes")
         if action in ("stop", "resume", "recheck", "favourites", "quick-open", "compare") and (
             minutes is not None or limit is not None
         ):
@@ -247,7 +260,10 @@ class ScanController:
                     prepared = copy.copy(self._config)
                     prepared.scan = copy.copy(self._config.scan)
                     prepared.scan.network = network
-                    report = read_report(mode_folder(prepared, mode) / "media-report.json")
+                    report = read_report(
+                        mode_folder(prepared, mode) / "media-report.json",
+                        max_age_seconds=prepared.output.proof_max_age_minutes * 60,
+                    )
                     if report is not None and report.get("network_profile") != network:
                         report = None
                     if report is not None:
@@ -286,7 +302,10 @@ class ScanController:
                 if type(rank) is not int or not 1 <= rank <= 10:
                     raise ControlError("Choose one of the current top ten results")
                 current = data.api_response(
-                    "/api/snapshot", Path(self._config.output.folder), {"mode": [mode], "network": [network]}
+                    "/api/snapshot",
+                    Path(self._config.output.folder),
+                    {"mode": [mode], "network": [network]},
+                    max_age_seconds=self._config.output.proof_max_age_minutes * 60,
                 )
                 row = next((row for row in current["rows"] if row["rank"] == rank), None)
                 if "candidate_id" in body and (
@@ -295,7 +314,7 @@ class ScanController:
                     or row.get("candidate_id") != body["candidate_id"]
                 ):
                     raise ControlError("This result changed; refresh before saving a favourite", 409)
-                if row is None or row.get("evidence_status") != "fresh":
+                if row is None or row.get("evidence_status") != "fresh" or row.get("last_recheck_failed"):
                     raise ControlError("Recheck this candidate before saving a favourite")
                 kind = "mtproto" if mode in {"mtproto", "telegram"} else mode
                 proxy = deserialize_proxy(

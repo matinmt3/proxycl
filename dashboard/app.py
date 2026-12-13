@@ -10,8 +10,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from dashboard import data
+from main import __version__
 
-app = FastAPI(title="REVMAMAD — Proxy Radar", version="3.4.0")
+app = FastAPI(title="REVMAMAD — Proxy Radar", version=__version__)
 OUTPUT_FOLDER = Path(os.environ.get("REVMAMAD_OUTPUT_FOLDER", data.DEFAULT_OUTPUT_FOLDER))
 DATA_FILE = data.DEFAULT_DATA_FILE  # compatibility for v2 integrations
 ASSETS = Path(__file__).resolve().parent
