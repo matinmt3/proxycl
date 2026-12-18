@@ -740,3 +740,22 @@ test("a later failed observation cancels even a cached quick link and explains w
   assert.equal(element("choice-result").children.length, 0);
   assert.match(element("choice-result").textContent, /بازآزمایی ناموفق/);
 });
+
+test("an incomplete recheck clears old links and explains why without blaming the proxy", () => {
+  const {context, element} = client();
+  const result = element("choice-result");
+  element("choice-goal").value = "message";
+  for (const [stop_reason, expected] of [
+    ["budget", /زمان بازآزمایی/], ["data_budget", /سقف مصرف داده/],
+    ["user", /متوقف کردید/], ["incomplete", /کامل نشد/]
+  ]) {
+    result.append({href:"old"});
+    context.job = {id:"one", state:"complete", action:"compare", choice:{
+      mode:"mtproto", network:"home", goal:"message", status:"recheck_incomplete", stop_reason, choices:[]
+    }};
+    vm.runInContext("network='home'; choiceJob='one'; controlJob=job; renderChoice()", context);
+    assert.equal(result.children.length, 0);
+    assert.match(result.textContent, expected);
+    assert.doesNotMatch(result.textContent, /ناموفق/);
+  }
+});

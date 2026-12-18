@@ -57,6 +57,35 @@ def test_failed_recheck_removes_actions_until_new_scan(saved, monkeypatch, capsy
     assert len(main._media_candidates(saved, "mtproto")) == 3
 
 
+@pytest.mark.parametrize(
+    ("reason", "expected", "hint"),
+    [
+        ("budget", "budget", "time limit"),
+        ("data_budget", "data_budget", "data limit"),
+        ("user", "user", "stopped"),
+        ("other", "incomplete", "incomplete"),
+    ],
+)
+def test_incomplete_recheck_neither_offers_links_nor_records_failure(
+    saved, monkeypatch, capsys, reason, expected, hint
+):
+    folder = mode_folder(saved, "mtproto")
+    before = (folder / "snapshot.json").read_bytes()
+    summary = dict(run_id="partial", interrupted=True, provisional=True, stop_reason=reason)
+    monkeypatch.setattr(choice, "run_scan", lambda *a, **kw: SimpleNamespace(summary=summary, eligible=[]))
+    for action in (choice.compare_choices, choice.quick_choice):
+        capsys.readouterr()
+        result = choice.live_choice(action(saved))
+        assert result["status"] == "recheck_incomplete"
+        assert result["stop_reason"] == expected
+        assert result["run_id"] == "partial" and not result["choices"]
+        assert choice.print_choice(result, open_first=True) is False
+        text = capsys.readouterr().out
+        assert hint in text and "tg://" not in text and "did not qualify" not in text
+    assert (folder / "snapshot.json").read_bytes() == before
+    assert not (folder / NAME).exists()
+
+
 def test_slower_recheck_warns_without_renewing_saved_proof(saved, monkeypatch, capsys):
     before = data.snapshot(network_folder(saved))["rows"]
 

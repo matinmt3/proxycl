@@ -230,9 +230,20 @@ def _recheck(config, mode, goal, candidate_ids, command):
         checked = run_scan(prepared, mode=mode, limit=len(ids), export=False)
         if not checked.summary.get("run_id") or checked.summary["run_id"] == previous["run_id"]:
             return {**previous, "status": "recheck_failed", "choices": []}
+        # A partial round cannot confirm the saved links or disqualify an endpoint.
+        if checked.summary.get("interrupted") is not False or checked.summary.get("provisional") is not False:
+            reason = checked.summary.get("stop_reason")
+            if reason == "feed_data_budget":
+                reason = "data_budget"
+            return {
+                **previous,
+                "run_id": checked.summary["run_id"],
+                "status": "recheck_incomplete",
+                "stop_reason": reason if reason in ("budget", "data_budget", "user") else "incomplete",
+                "choices": [],
+            }
         measured = data._rows([row.to_dict() for row in checked.eligible], mode, "telegram_session")
-        if not checked.summary.get("interrupted") and not checked.summary.get("provisional"):
-            record_rechecks(mode_folder(config, mode), by_id, measured)
+        record_rechecks(mode_folder(config, mode), by_id, measured)
         result = _pick(
             config,
             mode,
@@ -267,6 +278,18 @@ def print_choice(result, *, open_first=False):
     result = live_choice(result)
     print(f"{result['goal']} | {result['network']} | {result['status']}")
     if not result["choices"]:
+        if result["status"] == "recheck_incomplete":
+            hints = {
+                "budget": "Recheck reached the time limit. Retry with more time or fewer candidates.",
+                "data_budget": "Recheck reached the data limit. Retry with fewer candidates or a larger budget.",
+                "user": "Recheck stopped. Run it again when ready.",
+            }
+            print(
+                hints.get(
+                    result.get("stop_reason"), "Recheck incomplete. Run it again before opening a link."
+                )
+            )
+            return False
         help_text = {
             "no_fresh_media": "Run two matching media rounds on this network first.",
             "recheck_failed": "These checks did not qualify. Try another scan or another network.",

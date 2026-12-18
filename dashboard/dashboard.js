@@ -882,6 +882,13 @@ function renderChoice() {
   if (!result || result.mode !== mode || result.network !== network || result.goal !== byId("choice-goal").value || !Array.isArray(result.choices)) return;
   const choices = result.choices.filter(r => r && !supersededChoice(r) && Number.isFinite(r.tested_at) && r.tested_at * 1000 <= Date.now() && Number.isFinite(r.expires_at) && r.expires_at * 1000 > Date.now()).slice(0, 3);
   if (!choices.length) {
+    if (result.status === "recheck_incomplete") {
+      target.textContent = result.stop_reason === "budget" ? "زمان بازآزمایی تمام شد. با زمان بیشتر دوباره امتحان کنید."
+        : result.stop_reason === "data_budget" ? "بازآزمایی به سقف مصرف داده رسید. سقف مصرف را افزایش دهید و دوباره امتحان کنید."
+        : result.stop_reason === "user" ? "بازآزمایی را متوقف کردید. برای دریافت پیشنهاد، آن را دوباره اجرا کنید."
+        : "بازآزمایی کامل نشد. برای دریافت پیشنهاد، دوباره امتحان کنید.";
+      return;
+    }
     target.textContent = result.status === "no_fresh_media" ? "برای پیشنهاد دانلود، دو دور موفق و تازهٔ آزمون مدیا روی همین شبکه لازم است."
       : result.status === "recheck_failed" || result.choices.some(r => r && supersededChoice(r)) ? "بازآزمایی ناموفق بود. برای دریافت لینک معتبر، آزمون تازه‌ای بگیرید."
       : result.status === "expired" || result.choices.length ? "زمان اعتبار این انتخاب تمام شده است. بازآزمایی را تکرار کنید."
