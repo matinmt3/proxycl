@@ -94,7 +94,9 @@ pkg update -y || fail "Package update failed. Run 'pkg update' in Termux; if the
 info "Installing Python, pip, Git, and build tools..."
 # termux-exec fixes intercepted interpreter argv allocation during native builds:
 # https://github.com/termux/termux-exec-package/commit/8b9af440
-pkg install -y python python-pip git clang make pkg-config termux-exec || fail "Package installation failed. Check the error above and retry."
+pkg install -y python python-pip libexpat git clang make pkg-config termux-exec || fail "Package installation failed. Check the error above and retry."
+# A partial Termux upgrade can leave pyexpat linked against missing libexpat symbols.
+python -I -c 'import pyexpat' || fail "Termux Python could not load pyexpat. Run 'pkg reinstall python libexpat' in Termux and retry."
 git check-ref-format --branch "$REPO_BRANCH" >/dev/null || fail "Invalid Git branch name: $REPO_BRANCH"
 
 if ! "$EXISTING_CHECKOUT"; then

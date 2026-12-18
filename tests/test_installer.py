@@ -95,6 +95,8 @@ if [[ "$1" == -m && "$2" == pip ]]; then
         mkdir -p -- "$MOCK_TARGET"
         printf 'keep late file' > "$MOCK_TARGET/user-note.txt"
     fi
+elif [[ "$1" == -I && "$2" == -c && "$3" == "import pyexpat" ]]; then
+    [[ "${MOCK_FAIL:-}" != pyexpat ]] || exit 29
 elif [[ "$1" == -c ]]; then
     [[ -f main.py ]] || exit 99
     [[ "${MOCK_FAIL:-}" != runtime ]] || exit 27
@@ -265,7 +267,21 @@ def test_fresh_install_and_keyboard_input(offline_install, layout):
     assert pip[-2:] == ["-r", "requirements-lite.txt"]
     runtime_check = run.calls("python", "-c")
     assert len(runtime_check) == 1 and "AES.new" in runtime_check[0][1]
-    assert "termux-exec" in run.calls("pkg", "install")[0]
+    packages = run.calls("pkg", "install")[0]
+    assert {"termux-exec", "python", "libexpat"} <= set(packages)
+    assert run.calls("python", "-I") == [["-I", "-c", "import pyexpat"]]
+
+
+def test_incompatible_libexpat_stops_before_clone_and_allows_clean_retry(offline_install):
+    run = offline_install
+    run.run(failure="pyexpat")
+    assert run.result.returncode == 1
+    assert "pyexpat" in run.result.stderr and "pkg reinstall python libexpat" in run.result.stderr
+    assert not run.calls("git", "clone") and not run.calls("python", "-m")
+    assert not run.target.exists()
+    assert not list(run.target.parent.glob(run.target.name + ".install.*"))
+    run.run()
+    run.assert_launched()
 
 
 @pytest.mark.parametrize("gitfile", [False, True])
@@ -278,6 +294,7 @@ def test_existing_checkout_updates_without_losing_files(offline_install, gitfile
     assert clone[-1].startswith(shell_path(run.target) + ".update.")
     assert not run.calls("git", "pull")
     assert not run.calls("pkg", "update") and not run.calls("pkg", "install")
+    assert not run.calls("python", "-I")
     bootstrap = [e for e in run.events if e[0] == "python" and e[1].endswith("/update_bootstrap.py")]
     assert len(bootstrap) == 1 and bootstrap[0][-2:] == [shell_path(run.target), "main"]
     assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep"
