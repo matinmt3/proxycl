@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0.0-beta.2 (local beta)
+
+- Show field-specific media setup errors, allow private post entry and local corrections, and report unsuccessful transfers through the CLI exit code.
+- Keep invalidated media rankings out of subsequent protocol checks until a new paired download completes.
+- Refresh provisional dashboard cards on resume and discard old profile actions on network changes.
+- Point the Windows online installer at the published first beta and detect missing dashboard files. Use the local ZIP for beta 2.
+
 ## 5.0.0-beta.1 — 2026-12-13 (local beta)
 
 - Preserve valid strict results after prefilter rejection and limited feed reads. Apply current and saved age limits together, label provisional results, and suppress actions after failed spot checks.

@@ -83,11 +83,17 @@ async function refreshControl() {
     if (!response.ok) throw new Error("کنترل محلی در دسترس نیست");
     const result = await response.json();
     if (requestId !== controlRevision) return;
+    const hadControls = Boolean(controlToken);
     if (result.enabled !== true || typeof result.token !== "string" || !/^[A-Za-z0-9_-]{40,100}$/.test(result.token)) {
       controlToken = null;
       byId("scan-controls").hidden = true;
       byId("personal-library").hidden = true;
       byId("quick-panel").hidden = true;
+      if (hadControls) {
+        resetChoices();
+        resetLibrary();
+        if (snapshots.has(mode)) render(snapshots.get(mode), true);
+      }
       refreshCommand();
       return;
     }
@@ -112,7 +118,9 @@ async function refreshControl() {
     const changed = controlJob && (previous?.id !== controlJob.id || previous?.state !== controlJob.state);
     if (changed) controlFeedback({running: "آزمون آغاز شده و در حال اجرا است.", stopping: "توقف درخواست شد؛ منتظر ذخیرهٔ نتایج بمانید.", stopped: "متوقف شد؛ می‌توانید نتایج را ببینید یا اسکن ذخیره‌شده را ادامه دهید.", complete: "آزمون کامل شد. نتایج همین شبکه را در پایین ببینید.", failed: "آزمون کامل نشد؛ وضعیت ترمینال را بررسی و دوباره تلاش کنید."}[controlJob.state], controlJob.state === "failed");
     renderControl();
-    refreshLibrary();
+    // The first snapshot may arrive before the controls it needs for its buttons.
+    if (!hadControls && snapshots.has(mode)) render(snapshots.get(mode), true);
+    else refreshLibrary();
     // A recheck updates selected rows without changing the saved full-scan ID.
     if (changed && controlJob.state === "complete" && ["quick-open", "compare"].includes(controlJob.action)
         && controlJob.mode === mode && controlJob.network === network) refresh(true, false);
@@ -472,17 +480,27 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
   item.append(node("p", `آخرین نمونه: ${observedAt} · انقضا: ${expiresAt} · سیاست: ${proxy.ranking_policy === "v2-experimental" ? "v2 آزمایشی" : "v1"}`, "measurement-note"));
   const connection = safeConnection(proxy, profile);
   if (connection) {
+    const cardMode = mode, cardNetwork = network;
+    const validAction = () => {
+      if (mode !== cardMode || network !== cardNetwork) return false;
+      if (evidenceActionable(proxy) && !supersededChoice(proxy, proxy.latest_observed_at ?? 0)) return true;
+      status("این نتیجه دیگر معتبر نیست. دوباره آزمون بگیرید.", true);
+      render(snapshots.get(mode), true);
+      return false;
+    };
     const actions = node("div", "", "result-actions");
     if (mode !== "web") {
       const link = node("a", mode === "telegram" ? "باز کردن لینک تلگرام" : mode === "webproxy" ? "اتصال Telegram WEB" : "اتصال به تلگرام", "button primary");
       link.href = shareConnection(connection);
       link.rel = "noreferrer";
-      link.addEventListener("click", event => { if (!evidenceActionable(proxy)) { event.preventDefault(); status("اعتبار این نتیجه تمام شده؛ دوباره آزمون بگیرید.", true); render(snapshots.get(mode), true); } });
+      link.addEventListener("click", event => { if (!validAction()) event.preventDefault(); });
       actions.append(link);
     }
     const copy = node("button", mode === "mtproto" ? "کپی لینک" : mode === "telegram" ? "کپی لینک HTTPS" : mode === "webproxy" ? "کپی لینک HTTPS وب" : "کپی نشانی پروکسی", mode !== "web" ? "button quiet" : "button primary");
     copy.type = "button";
-    copy.addEventListener("click", () => { if (evidenceActionable(proxy)) copyText(mode === "webproxy" ? proxy.web_link : shareConnection(connection), copy); else { status("اعتبار این نتیجه تمام شده؛ دوباره آزمون بگیرید.", true); render(snapshots.get(mode), true); } });
+    copy.addEventListener("click", () => {
+      if (validAction()) copyText(mode === "webproxy" ? proxy.web_link : shareConnection(connection), copy);
+    });
     actions.append(copy);
     if (controlToken) {
       if (strict && state === "fresh" && /^[0-9a-f]{64}$/.test(proxy.candidate_id)) {
@@ -491,6 +509,7 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
         const mark = () => select.setAttribute("aria-pressed", String(compareSelection.has(proxy.candidate_id)));
         mark();
         select.addEventListener("click", () => {
+          if (!controlToken || !validAction()) return;
           if (compareSelection.has(proxy.candidate_id)) compareSelection.delete(proxy.candidate_id);
           else if (compareSelection.size < 3) compareSelection.add(proxy.candidate_id);
           else { controlFeedback("حداکثر سه اتصال را برای مقایسه انتخاب کنید.", true); return; }
@@ -500,7 +519,7 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
       }
       const favourite = node("button", "افزودن به علاقه‌مندی", "button quiet");
       favourite.type = "button";
-      favourite.addEventListener("click", () => libraryAction({action: "favourite_add", mode, network, rank: proxy.rank, candidate_id: proxy.candidate_id}));
+      favourite.addEventListener("click", () => controlToken && validAction() && libraryAction({action: "favourite_add", mode, network, rank: proxy.rank, candidate_id: proxy.candidate_id}));
       actions.append(favourite);
     }
     item.append(actions);
@@ -677,10 +696,11 @@ function render(current, force = false) {
     byId("freshness").textContent = expiredCount ? `${expiredCount} نتیجه منقضی؛ بازآزمایی لازم` : "زمان اعتبار نامشخص؛ بازآزمایی لازم";
     byId("freshness").className = "pill warning";
   }
-  // v3 scans have unique run IDs. Legacy/custom snapshots need their contents
-  // compared because two completed scans can share a timestamp and row count.
-  const revision = typeof summary.run_id === "string" && summary.run_id ? summary.run_id : JSON.stringify({summary, rows: current.rows, source_reports: current.source_reports});
-  const checks = current.rows.map(row => [row.last_recheck_failed, row.last_recheck_at, row.recheck_p95_ms, row.recheck_high_latency, row.evidence_expires_at]);
+  // A resumed scan keeps its run ID and may reuse the same proof until completion.
+  const revision = typeof summary.run_id === "string" && summary.run_id
+    ? JSON.stringify([summary.run_id, summary.completed_at, summary.interrupted, summary.provisional])
+    : JSON.stringify({summary, rows: current.rows, source_reports: current.source_reports});
+  const checks = current.rows.map(row => [row.candidate_id, row.provisional, row.last_recheck_failed, row.last_recheck_at, row.recheck_p95_ms, row.recheck_high_latency, row.evidence_expires_at]);
   const identity = `${mode}:${network}:${current.state}:${revision}:${JSON.stringify(checks)}`;
   if (force || identity !== renderedIdentity || current.rows.some(row => !evidenceActionable(row))) {
     for (const id of compareSelection) {
@@ -863,12 +883,12 @@ function resetChoices() {
   ++choiceRequest; compareSelection.clear(); choiceJob = null;
 }
 
-function supersededChoice(row) {
+function supersededChoice(row, testedAt = row.tested_at) {
   if (row.last_recheck_failed || row.proof?.last_recheck_failed) return true;
   const saved = snapshots.get(mode);
   return Boolean(row.candidate_id && saved?.rows?.some(candidate =>
     candidate.candidate_id === row.candidate_id && candidate.last_recheck_failed &&
-    (!Number.isFinite(candidate.last_recheck_at) || candidate.last_recheck_at >= row.tested_at)));
+    (!Number.isFinite(candidate.last_recheck_at) || candidate.last_recheck_at >= testedAt)));
 }
 
 function renderChoice() {
@@ -971,20 +991,35 @@ async function libraryAction(payload) {
 let libraryPending = false;
 let libraryRevision = 0;
 let libraryRefreshQueued = false;
+let libraryScope = "";
+function resetLibrary(scope = "") {
+  libraryScope = scope;
+  libraryRevision += 1;
+  for (const id of ["library-sources", "library-favourites", "media-report"]) byId(id).replaceChildren();
+  byId("favourites-recheck").disabled = true;
+  libraryFeedback("");
+}
 async function refreshLibrary(force = false) {
   if (!controlToken) return;
+  const scope = `${mode}:${network}`;
+  if (libraryScope !== scope) {
+    // Drop old delete/toggle actions immediately, even when polling is paused.
+    resetLibrary(scope);
+    force = true;
+  }
   if (libraryPending) { if (force) libraryRefreshQueued = true; return; }
   libraryPending = true;
-  const currentMode = mode, currentNetwork = network, revision = libraryRevision;
+  const revision = libraryRevision;
+  const current = () => scope === `${mode}:${network}` && revision === libraryRevision;
   try {
     const result = await libraryRequest({action: "list", mode, network});
-    if (mode !== currentMode || network !== currentNetwork || revision !== libraryRevision) return;
+    if (!current()) return;
     byId("library-sources").replaceChildren(...result.sources.map(source => {
       const item = node("li", "", "library-row");
       item.append(node("span", `${source.name} · ${source.personal ? "شخصی" : "پیش‌فرض"} · ${source.enabled ? "فعال" : "غیرفعال"}`));
       const toggle = node("button", source.enabled ? "غیرفعال کردن" : "فعال کردن", "button quiet");
       toggle.type = "button";
-      toggle.addEventListener("click", () => libraryAction({action: "source_toggle", id: source.id, enabled: !source.enabled}));
+      toggle.addEventListener("click", () => current() && libraryAction({action: "source_toggle", id: source.id, enabled: !source.enabled}));
       item.append(toggle);
       return item;
     }));
@@ -993,15 +1028,15 @@ async function refreshLibrary(force = false) {
       item.append(node("span", `${favourite.server}:${favourite.port} · نیازمند بازآزمایی`));
       const remove = node("button", "حذف علاقه‌مندی", "button quiet");
       remove.type = "button";
-      remove.addEventListener("click", () => libraryAction({action: "favourite_remove", id: favourite.id}));
+      remove.addEventListener("click", () => current() && libraryAction({action: "favourite_remove", id: favourite.id}));
       item.append(remove);
       return item;
     }));
     if (!result.favourites.length) byId("library-favourites").append(node("li", "در این گروه و شبکه هنوز علاقه‌مندی ذخیره نشده است."));
     byId("favourites-recheck").disabled = !result.favourites.length;
     const media = await libraryRequest({action: "media_report", mode, network});
-    if (mode === currentMode && network === currentNetwork && revision === libraryRevision) renderMedia(media.report);
-  } catch (error) { libraryFeedback(error.message, true); }
+    if (current()) renderMedia(media.report);
+  } catch (error) { if (current()) libraryFeedback(error.message, true); }
   finally { libraryPending = false; if (libraryRefreshQueued) { libraryRefreshQueued = false; await refreshLibrary(); } }
 }
 function renderMedia(report) {

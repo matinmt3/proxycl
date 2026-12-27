@@ -7,12 +7,77 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from pathlib import Path
 
 import pytest
 
 import launcher
 from utils import updater
 from utils import windows_release as windows
+
+PUBLIC_HASH = "904d30b846605cbe6e94ce918c927743edecd1dd660756bebf182df80e06e921"
+INSTALLER = Path(__file__).resolve().parents[1] / "install.ps1"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows PowerShell")
+@pytest.mark.parametrize("scenario", ["default", "blank", "missing_dashboard", "healthy"])
+def test_online_installer_fetches_pinned_beta_only_when_needed(tmp_path, scenario):
+    """Stop at the download boundary, before any installation or access to the network."""
+    target = tmp_path / "Revmamad-v5-beta-win"
+    if scenario in ("missing_dashboard", "healthy"):
+        path, digest = build(tmp_path, "5.0.0-beta.1")
+        target.mkdir()
+        windows._extract(path, digest, target)
+        windows._markers(target, PUBLIC_HASH, "5.0.0-beta.1")
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", target / ".venv"], check=True)
+        if scenario == "missing_dashboard":
+            (target / "dashboard/view.txt").unlink()
+    script = r"""
+$ErrorActionPreference = 'Stop'
+if ($HOME -ne $env:TEST_HOME) { throw 'Unexpected test home' }
+function Invoke-WebRequest {
+    param([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec)
+    Write-Output "request=$Uri hash=$archiveHash dir=$([IO.Path]::GetFileName($target))"
+    [IO.File]::WriteAllBytes($OutFile, [byte[]]@())
+}
+$argsForTest = @{}
+if ($env:CASE -eq 'blank') { $argsForTest = @{ArchivePath=''; ArchiveSHA256=''} }
+try {
+    & ([scriptblock]::Create([IO.File]::ReadAllText($env:INSTALLER))) @argsForTest -NoLaunch
+} catch {
+    Write-Output $_.Exception.Message
+}
+"""
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "USERPROFILE": str(tmp_path),
+            "TEST_HOME": str(tmp_path),
+            "INSTALLER": str(INSTALLER),
+            "CASE": scenario,
+            "PIP_NO_INDEX": "1",
+        },
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    if scenario == "blank":
+        assert "request=" not in result.stdout
+        assert "Use -ArchivePath and -ArchiveSHA256 together" in result.stdout
+    elif scenario == "healthy":
+        assert "request=" not in result.stdout
+        assert "5.0.0-beta.1 is installed" in result.stdout
+    else:
+        expected = (
+            "https://github.com/matinmt3/proxycl/releases/download/v5.0.0-beta.1/REVMAMAD-v5.0.0-beta.1.zip"
+        )
+        assert f"request={expected} hash={PUBLIC_HASH} dir={target.name}" in result.stdout
+        assert "checksum differs" in result.stdout
+    assert not list(tmp_path.glob(".revmamad-stage-*"))
+    assert target.exists() == (scenario in ("missing_dashboard", "healthy"))
 
 
 def build(root, version, *, broken=False, extra=None):

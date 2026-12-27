@@ -40,6 +40,16 @@ def _records(folder):
     }
 
 
+def _last_failure(record):
+    """Older records only contain the outcome and time of the latest check."""
+    if record.get("failed"):
+        return record["at"]
+    stamp = record.get("last_failure_at")
+    if _number(stamp) and stamp <= record["at"]:
+        return stamp
+    return None
+
+
 def slower(previous, current):
     """Flag a large change for review without changing the calibrated score."""
     return _number(previous) and _number(current) and current >= max(previous * 2, previous + 250)
@@ -56,6 +66,8 @@ def record_rechecks(folder, original, measured):
             "sample": row["latest_observed_at"],
             "at": now,
             "failed": new is None,
+            # A recovered protocol link is not a new successful download.
+            "last_failure_at": now if new is None else _last_failure(records.get(identity, {})),
             "p95": new["telegram_p95_ms"] if new else None,
             "previous_p95": row.get("recheck_p95_ms", row.get("telegram_p95_ms")),
         }
@@ -93,4 +105,8 @@ def apply_rechecks(folder, rows):
 
 def failures_since(folder, timestamp):
     """Exclude a media ranking invalidated by a later failed protocol check."""
-    return {key for key, record in _records(folder).items() if record["failed"] and record["at"] >= timestamp}
+    return {
+        key
+        for key, record in _records(folder).items()
+        if (failed_at := _last_failure(record)) is not None and failed_at >= timestamp
+    }

@@ -22,7 +22,9 @@ from media_test.models import (
     CdnUnsupported,
     EvidenceExpired,
     FileUnavailable,
+    MediaInputError,
     MediaSettings,
+    MediaSetupError,
     parse_public_message_link,
 )
 from media_test.report import safe_report
@@ -50,7 +52,7 @@ def select_candidates(results: Sequence[ProxyResult], settings: MediaSettings | 
         if len(selected) == settings.max_candidates:
             break
     if not selected:
-        raise ValueError("Run a fresh complete strict Telegram scan before the optional media test")
+        raise MediaInputError("Run a fresh complete strict Telegram scan before the optional media test")
     return selected
 
 
@@ -66,27 +68,88 @@ def _fresh(result, settings):
 def _hidden_input(prompt):
     """Refuse getpass's echoing fallback when a terminal cannot disable echo."""
     if not sys.stdin.isatty():
-        raise RuntimeError("Media account login is available only in an interactive terminal")
+        raise MediaSetupError("Media account login is available only in an interactive terminal")
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
             return getpass.getpass(prompt)
         except getpass.GetPassWarning:
-            raise RuntimeError("Secure hidden terminal input is unavailable") from None
+            raise MediaSetupError("Secure hidden terminal input is unavailable") from None
+
+
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_POST_HINT = "Use a public file post like https://t.me/CHANNEL/123 without a query or fragment."
+
+
+def _validated_input(label, validate, hint, *, allow_back=False):
+    """Retry only local format errors. Never retry authentication RPCs here."""
+    for attempt in range(3):
+        value = _hidden_input(label).strip()
+        if not value or (allow_back and value == "0"):
+            raise EOFError
+        try:
+            return validate(value)
+        except ValueError:
+            if attempt == 2:
+                raise MediaInputError(hint) from None
+            print(hint, file=sys.stderr)
+
+
+def _public_post(value):
+    parse_public_message_link(value)
+    return value
+
+
+def public_post(link):
+    if link is not None:
+        try:
+            return _public_post(link.strip())
+        except ValueError:
+            raise MediaInputError(_POST_HINT) from None
+    require_telethon()
+    print("Paste a public Telegram file post. Input is hidden. Enter or 0 goes back.")
+    return _validated_input("Post URL: ", _public_post, _POST_HINT, allow_back=True)
+
+
+def _api_id(value):
+    value = value.translate(_DIGITS)
+    if not re.fullmatch(r"[0-9]{1,10}", value) or not 0 < int(value) < 2**31:
+        raise ValueError
+    return int(value)
+
+
+def _api_hash(value):
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", value):
+        raise ValueError
+    return value
+
+
+def _phone(value):
+    value = value.translate(_DIGITS).replace(" ", "").replace("-", "")
+    if not re.fullmatch(r"\+[1-9][0-9]{5,14}", value):
+        raise ValueError
+    return value
 
 
 def _credentials():
-    try:
-        api_id = int(_hidden_input("Telegram API ID (hidden): "))
-    except ValueError:
-        raise ValueError("Invalid API ID") from None
-    api_hash = _hidden_input("Telegram API hash (hidden): ").strip()
-    phone = _hidden_input("Phone with country code (hidden): ").strip()
-    if not 0 < api_id < 2**31 or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
-        raise ValueError("Invalid Telegram application credentials")
-    if not re.fullmatch(r"\+[1-9][0-9]{5,14}", phone):
-        raise ValueError("Invalid international phone number")
+    print("Use your own API details from my.telegram.org. Inputs are hidden. Blank cancels.")
+    api_id = _validated_input("Telegram API ID: ", _api_id, "API ID must be a positive number.")
+    api_hash = _validated_input("Telegram API hash: ", _api_hash, "API hash needs 32 hexadecimal characters.")
+    phone = _validated_input("Phone: ", _phone, "Include + and the country code before the phone number.")
     return Credentials(api_id, api_hash, phone)
+
+
+def _login_input(prompt, label, *, password=False):
+    """Stop before sign-in if input was cancelled. Preserve password text exactly."""
+    try:
+        value = prompt(label)
+    except (EOFError, KeyboardInterrupt):
+        raise asyncio.CancelledError from None
+    if not password:
+        value = value.strip().translate(_DIGITS)
+    if not value:
+        raise asyncio.CancelledError
+    return value
 
 
 def failure_status(exc: BaseException, budget: TransferBudget, *, authenticating=False) -> str:
@@ -261,11 +324,11 @@ async def run_media_test_async(
         _progress(progress, phase="authentication")
         await asyncio.wait_for(client.connect(), 30)
         await asyncio.wait_for(client.send_code_request(account.phone), 30)
-        code = prompt("Telegram login code (hidden): ")
+        code = _login_input(prompt, "Telegram login code (hidden): ")
         try:
             await asyncio.wait_for(client.sign_in(account.phone, code), 30)
         except errors.SessionPasswordNeededError:
-            password = prompt("Telegram two-step password (hidden): ")
+            password = _login_input(prompt, "Telegram two-step password (hidden): ", password=True)
             try:
                 await asyncio.wait_for(client.sign_in(password=password), 30)
             finally:

@@ -19,7 +19,7 @@ from pathlib import Path
 from config.loader import AppConfig
 from utils.logger import setup_logger
 
-__version__ = "5.0.0-beta.1"
+__version__ = "5.0.0-beta.2"
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 
@@ -627,20 +627,37 @@ def _media_candidates(config, mode):
 
 
 def cmd_media_test(config, *, mode="mtproto", link=None, top=5, budget_mib=100, minutes=10):
-    from media_test.models import MediaSettings, parse_public_message_link
+    from media_test.models import MediaInputError, MediaSettings
     from media_test.report import write_report
-    from media_test.runner import run_media_test
+    from media_test.runner import public_post, run_media_test
     from scan import mode_folder
     from utils.process_lock import OutputRootLock
 
-    parse_public_message_link(link)
+    if mode not in ("mtproto", "telegram", "webproxy"):
+        raise MediaInputError("Media needs --mode mtproto, telegram or webproxy.")
+    if not 1 <= top <= 5:
+        raise MediaInputError("Choose --top from 1 to 5.")
+    if not 1 <= budget_mib <= 100:
+        raise MediaInputError("Choose --budget-mib from 1 to 100.")
+    if not 1 <= minutes * 60 <= 600:
+        raise MediaInputError("Set --minutes between 1 second and 10 minutes.")
     settings = MediaSettings(
         max_candidates=top, budget_bytes=budget_mib * 1024 * 1024, timeout_seconds=minutes * 60
     )
+    if link is not None:
+        link = public_post(link)
     with OutputRootLock(config.output.folder, operation="media-test"):
-        candidates = _media_candidates(config, mode)
+        try:
+            candidates = _media_candidates(config, mode)
+        except (ValueError, KeyError, TypeError, OSError):
+            candidates = []
         if not candidates:
-            raise ValueError("No fresh qualified candidates. Complete a strict scan first")
+            raise MediaInputError(
+                "No fresh qualified result from a complete scan. Resume the saved scan or run "
+                f"python launcher.py best10 --mode {mode} --network {config.scan.network} --count 30"
+            )
+        if link is None:
+            link = public_post(None)
         document = run_media_test(
             candidates, network_profile=config.scan.network, message_link=link, settings=settings
         )
@@ -649,6 +666,44 @@ def cmd_media_test(config, *, mode="mtproto", link=None, top=5, budget_mib=100, 
     print(json.dumps(document, ensure_ascii=False, indent=2))
     _message(f"Independent media report: {path}")
     return document
+
+
+def _media_command(config, **options) -> int:
+    """Common menu/CLI handling. Do not send RPC or credential errors to the logger."""
+    from media_test.models import MediaInputError, MediaSetupError
+    from utils.process_lock import OutputRootBusy
+
+    try:
+        report = cmd_media_test(config, **options)
+    except (MediaInputError, MediaSetupError) as exc:
+        _message(str(exc))
+        return 1
+    except OutputRootBusy:
+        _message("Another scan or update is active. Wait for it to finish before the media test.")
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        _message("Media test cancelled.")
+        return 130
+    except Exception:
+        _message("Media test did not finish. Check the connection and local storage, then retry.")
+        return 1
+    if report.get("logout_status") == "not_confirmed":
+        _message("Logout unconfirmed. Check Telegram Settings > Devices and end the test session.")
+    status = report.get("status")
+    if status == "cancelled":
+        return 130
+    if status == "complete" and report.get("ranked_candidate_ids"):
+        return 0
+    hints = {
+        "authentication_failed": "Login did not finish. Check the selected connection and Telegram login details.",
+        "file_unavailable": "Choose a public post with an available document.",
+        "expired_evidence": "Run a complete fresh scan on the same network.",
+        "account_limited": "Telegram limited this session. Wait before retrying.",
+        "budget_limit": "The data limit was reached. Try fewer candidates.",
+        "time_limit": "The time limit was reached. Try fewer candidates.",
+    }
+    _message(hints.get(status, "Media measurements were incomplete. Check the individual results."))
+    return 1
 
 
 def cmd_scheduler(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
@@ -954,14 +1009,7 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
             elif choice == "16":
                 mode = _menu_mode(telegram_only=True)
                 if mode:
-                    link = input("Public test-file message link (0 = back): ").strip()
-                    if link != "0":
-                        try:
-                            cmd_media_test(config, mode=mode, link=link)
-                        except Exception as exc:
-                            _message(
-                                f"Media test did not finish ({type(exc).__name__}). Account details were not logged."
-                            )
+                    _media_command(config, mode=mode)
             elif choice == "17":
                 from utils.settings import save_settings
 
@@ -1120,7 +1168,10 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
     parser.add_argument("--candidate-id", action="append", help="display ID to compare (up to three)")
     parser.add_argument("--open", action="store_true", help="open the first freshly rechecked Telegram link")
     parser.add_argument("--read-only", action="store_true", help="disable local dashboard scan controls")
-    parser.add_argument("--link", help="WEB share link for add-webproxy")
+    parser.add_argument(
+        "--link",
+        help="WEB link for add-webproxy, or public file post for media-test (omit to enter privately)",
+    )
     parser.add_argument("--data-dir", type=Path, help="explicit personal sources/settings directory")
     parser.add_argument("--report", type=Path, help="redacted doctor report destination")
     parser.add_argument(
@@ -1204,9 +1255,7 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
             or (
                 personal_config
                 if personal_config and personal_config.is_file()
-                else CONFIG_PATH
-                if args.data_dir
-                else None
+                else CONFIG_PATH if args.data_dir else None
             )
         )
         if (
@@ -1288,20 +1337,14 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         elif args.command == "sources":
             cmd_sources(config, args)
         elif args.command == "media-test":
-            try:
-                cmd_media_test(
-                    config,
-                    mode=args.mode,
-                    link=args.link,
-                    top=args.top,
-                    budget_mib=args.budget_mib,
-                    minutes=args.minutes or 10,
-                )
-            except Exception as exc:
-                _message(
-                    f"Media test did not finish ({type(exc).__name__}). Check the optional dependencies, public file link and fresh scan; account details were not logged."
-                )
-                return 1
+            return _media_command(
+                config,
+                mode=args.mode,
+                link=args.link,
+                top=args.top,
+                budget_mib=args.budget_mib,
+                minutes=args.minutes or 10,
+            )
         elif args.command == "settings":
             from utils.settings import save_settings
 

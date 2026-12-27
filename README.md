@@ -1,6 +1,6 @@
-# REVMAMAD 5.0.0-beta.1
+# REVMAMAD 5.0.0-beta.2
 
-این بسته برای آزمون محلی است. برای اجرای همین ساخت از راهنمای ZIP ویندوز یا Termux در همین صفحه استفاده کنید. دستورهای آنلاین به محتوای منتشرشده در GitHub وابسته‌اند.
+این بسته بتای دوم برای آزمون محلی است. برای اجرای همین ساخت از ZIP ویندوز یا Termux استفاده کنید. نصب آنلاین ویندوز در حال حاضر [بتای اول منتشرشده](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.1) را می‌گیرد.
 
 - با `S` حداکثر ۳۰ مورد MTProto را در ۲ دقیقه و با سقف ۸ MiB امتحان کنید. سقف کوچک‌تر کاربر حفظ می‌شود. `L` نتایج ذخیره‌شده را بدون تست تازه نشان می‌دهد. `M` سایر گزینه‌ها را باز می‌کند و شماره‌های قبلی هم کار می‌کنند.
 - با `7` صف متوقف‌شده را ادامه دهید. برای آزمون مجدد همان فهرست از گزینهٔ `10` استفاده کنید. شکست بازآزمایی سریع لینک قبلی را کنار می‌گذارد. برای سنجش دوباره از گزینهٔ `10` یا یک اسکن تازه استفاده کنید.
@@ -12,9 +12,9 @@
 در پوشهٔ بسته، کنار `install.ps1` و ZIP و `SHA256SUMS.txt`، این فرمان‌ها را در PowerShell اجرا کنید. فایل‌ها را فقط از مبدأ مورد اعتماد بگیرید. مقدار هش را با گزارش ساخت مقایسه کنید.
 
 ```powershell
-$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.1.zip'
+$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.2.zip'
 $hash = ((Get-Content .\SHA256SUMS.txt -First 1) -split '\s+')[0]
-& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta-win')
+& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta2-win')
 ```
 
 پس از نصب، `Run-REVMAMAD.cmd` را در پوشهٔ نصب اجرا کنید. راه‌اندازی دوباره به GitHub وابسته نیست. اجرای `.\Run-REVMAMAD.cmd update --check` فایل‌های نصب را بررسی می‌کند. برای بررسی بستهٔ بعدی، `--file $zip --sha256 $hash` را هم اضافه کنید. برای نصب، `--check` را بردارید. پس از ارتقای موفق، `.\Run-REVMAMAD.cmd update --rollback` ساخت قبلی را برمی‌گرداند. برای ترمیم فایل حذف‌شده همان بسته را با همان مسیر نصب دوباره اجرا کنید. تغییر وابستگی‌ها نیاز به نصب در پوشهٔ جداگانه دارد.
@@ -46,35 +46,34 @@ Test Telegram server identity, encrypted ping replies and independent reconnects
 
 ## نصب آنلاین شاخهٔ عمومی روی Termux
 
-این دستور را در Termux کپی کنید. نصب‌کننده فایل‌های نسخهٔ آزمایشی ۵ را از GitHub می‌گیرد، در پوشهٔ `Revmamad-v5-alpha` نصب می‌کند و منو را باز می‌کند.
+این دستور را در Termux کپی کنید. نصب‌کننده فایل‌های نسخهٔ آزمایشی ۵ را از GitHub می‌گیرد، در پوشهٔ `Revmamad-v5-beta` نصب می‌کند و منو را باز می‌کند.
 
 ```bash
-REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5/install.sh)
+REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5/install.sh)
 ```
 
-اگر Termux فرمان `curl` را پیدا نکرد، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-alpha && python launcher.py` را بزنید.
+اگر Termux فرمان `curl` را پیدا نکرد، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-beta && python launcher.py` را بزنید.
 
-## نصب آنلاین آلفای عمومی در ویندوز
+## نصب آنلاین بتای اول در ویندوز
 
-این دستور بستهٔ `5.0.0-alpha.1` را از GitHub دریافت می‌کند، هش ZIP را بررسی می‌کند و پس از نصب پیش‌نیازها منو را باز می‌کند. اگر Python 3.12 یا جدیدتر روی دستگاه پیدا نشود، نصب‌کننده برای نصب Python در حساب فعلی از WinGet استفاده می‌کند.
+در پوشهٔ همین بسته، اجرای فرمان زیر در PowerShell نسخهٔ عمومی `5.0.0-beta.1` را از GitHub دریافت و هش آن را بررسی می‌کند. مسیر نصب پیش‌فرض `Revmamad-v5-beta-win` زیر پوشهٔ کاربر است. برای بتای دوم از دستور نصب ZIP در ابتدای این صفحه استفاده کنید. در صورت نبود پایتون ۳٫۱۲ یا جدیدتر، نصب‌کننده از WinGet برای نصب پایتون استفاده می‌کند.
 
 ```powershell
-& ([ScriptBlock]::Create((Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/matinmt3/proxycl/805cc43091608e4486d3a3c117e7a0729d25fc57/install.ps1').Content))
+& .\install.ps1
 ```
-
-نصب در پوشهٔ `Revmamad-v5-alpha-win` زیر پوشهٔ کاربر انجام می‌شود. برای بازکردن دوبارهٔ همان نسخه، همین دستور را اجرا کنید.
 
 ## نصب بستهٔ ZIP روی Termux
 
-فایل `REVMAMAD-v5.0.0-beta.1.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
+فایل `REVMAMAD-v5.0.0-beta.2.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
 
 ```bash
 (
   set -e
-  pkg install -y python python-pip git clang make pkg-config termux-exec
+  pkg install -y python python-pip libexpat git clang make pkg-config termux-exec
+  python -I -c 'import pyexpat'
   cd "$(mktemp -d "$HOME/revmamad-v5.XXXXXX")"
-  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.1.zip" .
-  cd Revmamad-v5.0.0-beta.1
+  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.2.zip" .
+  cd Revmamad-v5.0.0-beta.2
   sha256sum -c --quiet MANIFEST.sha256
   python -m pip install -r requirements-lite.txt
   python main.py selftest
@@ -84,6 +83,20 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-alpha" bash <(
 ```
 
 برای راه‌اندازی دوباره، فرمان چاپ‌شده در همان ترمینال را اجرا کنید. روش ثبت ساخت برنامه، شرایط گوشی و مشاهدهٔ مستقیم در تلگرام در [راهنمای آزمون میدانی](docs/V5-FIELD-FA.md) آمده است.
+
+## آزمون اختیاری دانلود در ترمینال
+
+ابتدا یک اسکن کامل و تازهٔ MTProto روی شبکهٔ موردنظر بگیرید. فرمان‌های زیر را در پوشهٔ برنامه اجرا کنید. در ویندوز از پایتون محیط نصب برنامه استفاده کنید.
+
+```bash
+python -m pip install -r requirements-media.txt
+python launcher.py best10 --mode mtproto --network mobile --count 30
+python launcher.py media-test --mode mtproto --network mobile --top 1 --budget-mib 24
+```
+
+در منوی ترمینال هم می‌توانید گزینهٔ `16` را انتخاب کنید. اگر اسکن کامل یا وابستگی لازم موجود نباشد، برنامه پیش از درخواست اطلاعات حساب راهنمایی می‌کند. لینک یک پیام دارای فایل در کانال عمومی را با قالب `https://t.me/CHANNEL/123` وارد کنید. لینک پروکسی، گروه خصوصی یا لینک دارای پارامتر پذیرفته نمی‌شود.
+
+شناسه و هش API برنامهٔ شخصی، شمارهٔ بین‌المللی و کد ورود را فقط در ترمینال خودتان وارد کنید. هنگام تایپ این داده‌ها نمایش داده نمی‌شوند. Enter خالی آزمون را لغو می‌کند. خطای قالب ورودی تا سه بار روی همان فیلد قابل تصحیح است. در صورت نمایش `not_confirmed` وضعیت نشست را در بخش دستگاه‌های تلگرام بررسی کنید. [جزئیات محدودیت‌ها و حریم خصوصی](media_test/README.md)
 
 ## Menu and commands
 

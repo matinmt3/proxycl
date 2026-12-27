@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-from media_test.models import TELETHON_VERSION, BudgetExceeded
+from media_test.models import TELETHON_VERSION, BudgetExceeded, MediaSetupError
 from telegram_webproxy.models import TelegramWebProxy
 from tester.faketls import authenticate_server_hello, build_client_hello
 from tester.mtproto import _SessionTransport
@@ -106,9 +106,13 @@ def require_telethon():
     try:
         import telethon
     except ImportError:
-        raise RuntimeError("Install optional dependencies: pip install -r requirements-media.txt") from None
+        raise MediaSetupError(
+            "Install the optional module with python -m pip install -r requirements-media.txt"
+        ) from None
     if telethon.__version__ != TELETHON_VERSION:
-        raise RuntimeError(f"Media tests require the audited Telethon {TELETHON_VERSION}")
+        raise MediaSetupError(
+            f"Media tests require Telethon {TELETHON_VERSION}. Run python -m pip install -r requirements-media.txt"
+        )
     return telethon
 
 

@@ -14,6 +14,14 @@ REPORT_SCHEMA = 1
 MEDIA_POLICY = "media-prefix-v1-experimental"
 
 
+class MediaInputError(ValueError):
+    """Only locally defined, non-sensitive setup instructions may be displayed."""
+
+
+class MediaSetupError(RuntimeError):
+    """Local terminal or optional dependency unavailable."""
+
+
 class MediaTestError(Exception):
     """Safe categorical errors; never include remote messages or account data."""
 
@@ -70,6 +78,8 @@ def parse_public_message_link(link: str) -> tuple[str, int]:
     """Only public, explicit channel post URLs; no invites, private chats or queries."""
     if not isinstance(link, str) or len(link) > 300:
         raise ValueError("Provide one public Telegram message URL")
+    if "?" in link or "#" in link or any(ord(char) < 33 for char in link):
+        raise ValueError("Expected a single public channel message without parameters")
     parsed = urlsplit(link)
     if (
         parsed.scheme != "https"

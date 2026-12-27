@@ -1,7 +1,7 @@
 # REVMAMAD 5 ZIP installer for Windows PowerShell and PowerShell 7.
 [CmdletBinding()]
 param(
-    [string]$InstallDir = (Join-Path $HOME 'Revmamad-v5-alpha-win'),
+    [string]$InstallDir = (Join-Path $HOME 'Revmamad-v5-beta-win'),
     [string]$ArchivePath,
     [string]$ArchiveSHA256,
     [switch]$NoLaunch
@@ -9,13 +9,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$version = '5.0.0-alpha.1'
+# The default download is the published beta. Local builds require their own pinned ZIP.
+$version = '5.0.0-beta.1'
 $archiveName = "REVMAMAD-v$version.zip"
-$archiveHash = '797fbb96d3cd5ee94f3b08daf8c7127251de62404c9fd84f6a0ebca5f57843da'
+$archiveHash = '904d30b846605cbe6e94ce918c927743edecd1dd660756bebf182df80e06e921'
 $archiveUrl = "https://github.com/matinmt3/proxycl/releases/download/v$version/$archiveName"
 
 # A local archive is accepted only with an explicit, independently trusted digest.
-if ($ArchivePath -or $ArchiveSHA256) {
+if ($PSBoundParameters.ContainsKey('ArchivePath') -or $PSBoundParameters.ContainsKey('ArchiveSHA256')) {
     if (!$ArchivePath -or $ArchiveSHA256 -notmatch '^[0-9a-f]{64}$') {
         throw 'Use -ArchivePath and -ArchiveSHA256 together with a trusted SHA-256 digest.'
     }
@@ -108,6 +109,22 @@ try {
     $needArchive = $ArchivePath -or !$installed -or !(Test-Path -LiteralPath $launcherPath -PathType Leaf) -or
                    !(Test-Path -LiteralPath (Join-Path $target 'main.py') -PathType Leaf) -or
                    !(Test-Path -LiteralPath (Join-Path $target 'requirements-lite.txt') -PathType Leaf)
+    # A missing dashboard asset or Python module also needs repair. Keep a complete
+    # installation usable offline. Only the verified ZIP helper writes repair files.
+    if (!$needArchive) {
+        $manifest = Join-Path $target 'MANIFEST.sha256'
+        $needArchive = ![IO.File]::Exists($manifest) -or ![IO.File]::Exists((Join-Path $target 'BUILD.json'))
+        if (!$needArchive) {
+            foreach ($line in [IO.File]::ReadLines($manifest)) {
+                if ($line -notmatch '^([0-9a-f]{64})  ([a-z0-9_. /-]+)$' -or
+                    $Matches[2] -match '(^|/)(\.{0,2})(/|$)' -or
+                    ![IO.File]::Exists([IO.Path]::Combine($target, $Matches[2]))) {
+                    $needArchive = $true
+                    break
+                }
+            }
+        }
+    }
     if ($needArchive) {
         $stage = Join-Path $parent ('.revmamad-stage-' + [Guid]::NewGuid().ToString('N'))
         [IO.Directory]::CreateDirectory($stage) | Out-Null

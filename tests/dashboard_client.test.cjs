@@ -759,3 +759,87 @@ test("an incomplete recheck clears old links and explains why without blaming th
     assert.doesNotMatch(result.textContent, /ناموفق/);
   }
 });
+
+function strictSnapshot() {
+  return {state:"ready", source_reports:[], rows:[strongRow({candidate_id:"a".repeat(64)})],
+    summary:{run_id:"one", verification_profile:"telegram_session", strict_verified:1, transport_reachable:1, tested:1, verified:1}};
+}
+
+test("resuming the same scan replaces provisional cards even when proof expiry has not changed", () => {
+  const {context, element} = client();
+  context.current = strictSnapshot();
+  Object.assign(context.current.summary, {interrupted:true, provisional:true});
+  vm.runInContext("controlToken='test'; render(current)", context);
+  assert.match(allText(element("results")), /موقت/);
+  Object.assign(context.current.summary, {resumed:true, interrupted:false, provisional:false});
+  vm.runInContext("render(current)", context);
+  assert.equal(element("count-verified").textContent, "1");
+  assert.doesNotMatch(allText(element("results")), /موقت/);
+  assert.match(allText(element("results")), /برای مقایسه/);
+});
+
+test("cards gain or lose personal actions when control availability changes after a snapshot", async () => {
+  const {context, element} = client();
+  context.current = strictSnapshot();
+  vm.runInContext("snapshots.set(mode,current); render(current); refreshLibrary=async()=>{}", context);
+  assert.doesNotMatch(allText(element("results")), /برای مقایسه/);
+  for (const enabled of [true, false]) {
+    context.fetch = async () => ({ok:true, json:async () => ({enabled, token:"a".repeat(48)})});
+    await vm.runInContext("refreshControl()", context);
+    assert.equal(allText(element("results")).includes("برای مقایسه"), enabled);
+    assert.equal(allText(element("results")).includes("افزودن به علاقه‌مندی"), enabled);
+  }
+});
+
+test("switching network clears old personal actions and fetches the new scope despite a pending list", async () => {
+  const {context, element} = client();
+  const requests = [];
+  let releaseOld;
+  context.libraryRequest = async payload => {
+    if (payload.action === "media_report") return {report:null};
+    requests.push(payload.network);
+    if (requests.length === 2) await new Promise(resolve => { releaseOld = resolve; });
+    return {sources:[{id:"s",name:"source-"+payload.network,enabled:true}],
+      favourites:[{id:"f",server:"proxy-"+payload.network,port:443}]};
+  };
+  vm.runInContext("controlToken='local'; paused=true; refresh=()=>{}; libraryAction=p=>{globalThis.sent=p}", context);
+  await vm.runInContext("refreshLibrary()", context);
+  const oldRemove = element("library-favourites").children[0].children[1];
+  const oldToggle = element("library-sources").children[0].children[1];
+  element("media-report").append({textContent:"old media", children:[]});
+  const pending = vm.runInContext("refreshLibrary()", context);
+  element("control-network").value = "mobile";
+  element("control-network").listeners.change();
+  assert.equal(element("favourites-recheck").disabled, true);
+  assert.equal(element("library-favourites").children.length, 0);
+  assert.equal(element("library-sources").children.length, 0);
+  assert.doesNotMatch(allText(element("media-report")), /old media/);
+  oldRemove.listeners.click();
+  oldToggle.listeners.click();
+  assert.equal(context.sent, undefined);
+  releaseOld();
+  await pending;
+  assert.deepEqual(requests, ["default", "default", "mobile"]);
+  assert.match(allText(element("library-favourites")), /proxy-mobile/);
+  assert.equal(element("favourites-recheck").disabled, false);
+  element("library-favourites").children[0].children[1].listeners.click();
+  assert.equal(context.sent.action, "favourite_remove");
+});
+
+test("cached card actions stop after a newer rejection or a network switch", () => {
+  const {context} = client();
+  for (const change of ["snapshots.set(mode, {...current, rows:[denied]})", "network='mobile'"]) {
+    context.current = strictSnapshot();
+    context.proxy = strongRow({candidate_id:"f".repeat(64), latest_observed_at:Date.now()/1000-60});
+    context.denied = {...context.proxy, last_recheck_failed:true, last_recheck_at:Date.now()/1000};
+    vm.runInContext("network='home'; snapshots.clear(); controlToken='local'; copyText=libraryAction=()=>{globalThis.sent=true}", context);
+    const card = vm.runInContext("resultCard(proxy)", context);
+    const actions = card.children.find(c => c.className === "result-actions").children;
+    vm.runInContext(change, context);
+    let blocked = false;
+    for (const button of actions) button.listeners.click({preventDefault() { blocked = true; }});
+    assert.equal(blocked, true);
+    assert.equal(context.sent, undefined);
+    assert.equal(vm.runInContext("compareSelection.size", context), 0);
+  }
+});

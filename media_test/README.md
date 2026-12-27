@@ -5,6 +5,17 @@ The light application never imports or installs Telethon automatically. Install
 Use the terminal `media-test` command after a complete, fresh strict Telegram
 scan. The dashboard only reads the sanitized measurement report.
 
+Omit `--link` to enter the test post privately at the terminal. The public link,
+API ID, API hash and phone number are validated locally with at most three
+attempts per field. A blank prompt cancels. An incorrect login code or two-step
+password never triggers automatic retries. Persian and Arabic digits are
+accepted for the API ID, phone and login code. Password text is preserved.
+
+The command returns 0 for a complete ranked report, 130 for cancellation
+and 1 for an incomplete or failed run. Check `logout_status` separately.
+A later failed recheck removes the earlier download ranking. Only another
+matching pair of downloads can restore it.
+
 The command prompts locally, with hidden input, for your own Telegram API ID,
 API hash, international phone number, login code and, when needed, two-step
 password. It does not create an application, sign up an account, list dialogs,
