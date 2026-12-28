@@ -1,4 +1,41 @@
-# REVMAMAD v3.4 — Telegram WEB, Adaptive Scans and Local Controls
+# REVMAMAD
+
+## نصب یک‌خطی نسخهٔ 5.0.0-beta.2
+
+در بخش مربوط به دستگاهتان دکمهٔ کپی را بزنید و دستور را داخل ترمینال اجرا کنید. نصب‌کننده بعد از نصب، منوی REVMAMAD را باز می‌کند.
+
+### ویندوز · PowerShell
+
+```powershell
+irm https://raw.githubusercontent.com/matinmt3/proxycl/main/win.ps1 | iex
+```
+
+برای اجرای دوباره، `& "$HOME\Revmamad-v5-beta2-win\Run-REVMAMAD.cmd"` را در PowerShell بزنید.
+
+### اندروید · Termux
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/main/termux.sh)
+```
+
+اگر `curl` نصب نیست، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-beta2 && python launcher.py` را بزنید.
+
+### کپی فهرست برای تلگرام
+
+۱. پیش از اسکن، در گزینهٔ **۸** شبکه را انتخاب کنید. برای همراه اول `mci`، برای ایرانسل `irancell` و برای رایتل `rightel` را بنویسید.
+
+۲. پس از نمایش نتایج کامل و تازه، **Ctrl+S** یا **C** را بزنید. روی گوشی در داشبورد گزینهٔ **کپی فهرست تلگرام** را لمس کنید.
+
+۳. متن فارسی را در تلگرام بچسبانید. ساعت آزمون، نام شبکه، تعداد واقعی، حداکثر ده لینک به ترتیب نمایش و امضای `@SymexVPN` در متن می‌آید. برنامه پیامی ارسال نمی‌کند.
+
+[دانلود ZIP و گزارش آزمون بتای دوم](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.2) · [نصب‌کنندهٔ ویندوز](win.ps1) · [نصب‌کنندهٔ ترموکس](termux.sh)
+
+---
+
+<details>
+<summary>راهنمای نسخهٔ قدیمی ۳٫۴ روی شاخهٔ main</summary>
+
+## REVMAMAD v3.4 — Telegram WEB, Adaptive Scans and Local Controls
 
 Test Telegram server identity, encrypted ping replies and independent reconnects through MTProto proxies. The default scan screens candidates, runs strict sessions, then retests up to twenty finalists for longer before recommending up to ten. Support Telegram WEB relays over certified HTTPS/WSS as an independent fourth mode. Export direct `tg://` links and Telegram HTTPS shares; test HTTP/SOCKS internet proxies separately. Adaptive workers, optional time budgets and local dashboard controls make long scans easier to manage. Stop with Ctrl+C, retain provisional evidence and resume a recent matching scan. Network profiles keep results and history separate.
 
@@ -218,3 +255,5 @@ Run `python main.py selftest` on the installed device for dependency, AES/runtim
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+</details>
