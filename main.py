@@ -17,6 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from config.loader import AppConfig
+from utils import telegram_share
 from utils.logger import setup_logger
 
 __version__ = "5.0.0-beta.2"
@@ -247,6 +248,15 @@ def print_best10(results, output_folder: str, *, saved: bool = True, mode: str =
     print()
     if saved:
         _message(f"Saved to: {Path(output_folder) / 'best10_links.txt'}")
+    return top
+
+
+def _show_best(config, results, mode, *, saved=True):
+    from scan import mode_folder
+
+    folder = mode_folder(config, mode)
+    top = print_best10(results, str(folder), saved=saved, mode=mode)
+    telegram_share.remember(config, mode, folder, top)
 
 
 def cmd_collect(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
@@ -280,10 +290,9 @@ def _cmd_collect_unlocked(config: AppConfig, *, mode: str = "mtproto", limit: in
 
 def cmd_benchmark(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
     from exporter.exporter import eligible_results
-    from scan import mode_folder
 
     results = eligible_results(run_pipeline(config, export=False, mode=mode, limit=limit), config.output)
-    print_best10(results, str(mode_folder(config, mode)), saved=False, mode=mode)
+    _show_best(config, results, mode, saved=False)
 
 
 def cmd_export(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
@@ -401,12 +410,10 @@ def transfer_pool(config, source_network, *, mode, limit=None):
 
 def cmd_best10(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
     from exporter.exporter import eligible_results
-    from scan import mode_folder
 
     results = run_pipeline(config, export=True, mode=mode, limit=limit)
     # Display exactly the candidates eligible for the saved best10 links file.
-    folder = mode_folder(config, mode)
-    print_best10(eligible_results(results, config.output), str(folder), mode=mode)
+    _show_best(config, eligible_results(results, config.output), mode)
     return not getattr(results, "interrupted", False)
 
 
@@ -795,6 +802,7 @@ def cmd_top(config: AppConfig, n: int, *, mode: str = "mtproto"):
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Invalid Telegram proxy in entry {index}; regenerate the export.") from exc
             print(saved.web_link())
+    telegram_share.remember(config, mode, path.parent, qualified[:n])
 
 
 def cmd_json(config: AppConfig, *, mode: str = "mtproto", limit: int | None = None):
@@ -937,6 +945,7 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
             print("\nBye!")
             return
         try:
+            telegram_share.begin(config)
             if choice in ("s", "quick"):
                 _quick_scan(config)
             elif choice in ("l", "latest"):
@@ -982,7 +991,9 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                     finally:
                         config.scan.resume = previous
             elif choice == "8":
-                config.scan.network = _network_name(input("Network name (e.g. wifi, mobile, home): ").strip())
+                config.scan.network = _network_name(
+                    input("Network (mci, irancell, rightel, wifi or custom name): ").strip()
+                )
                 _message(
                     f"Selected network: {config.scan.network}. Results, checkpoints and history stay separate."
                 )
@@ -1028,7 +1039,9 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                 if mode:
                     goal = input("Goal [message] / download: ").strip().lower() or "message"
                     action = quick_choice if choice == "18" else compare_choices
-                    print_choice(action(config, mode=mode, goal=goal))
+                    result = action(config, mode=mode, goal=goal)
+                    if print_choice(result) and choice == "18":
+                        telegram_share.remember_choices(config, mode, result)
             elif choice == "20":
                 size = input("Application data budget in MiB per scan (0 = unlimited): ").strip()
                 allowance = None if size == "0" else _positive_int(size) * 1048576
@@ -1039,6 +1052,7 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
                     transfer_pool(config, input("Source network: ").strip(), mode=mode)
             else:
                 print("Invalid choice. Type a number from 1 to 21.")
+            telegram_share.offer(config)
         except KeyboardInterrupt:
             print("\nCancelled. Returning to the menu.")
         except EOFError:
@@ -1298,6 +1312,8 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
                 log_dir=config.logging.log_dir,
                 level=getattr(logging, config.logging.level),
             )
+        if args.command in ("best10", "run", "benchmark", "top", "recheck", "export", "quick-open"):
+            telegram_share.begin(config)
         if args.command == "menu":
             interactive_menu(config, open_browser=not args.no_browser)
         elif args.from_network:
@@ -1311,15 +1327,17 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
                 result = compare_choices(
                     config, mode=args.mode, goal=args.goal or "message", candidate_ids=args.candidate_id
                 )
-            return 0 if print_choice(result, open_first=args.open) else 1
+            shown = print_choice(result, open_first=args.open)
+            if shown and not args.open:
+                telegram_share.remember_choices(config, args.mode, result)
+                telegram_share.offer(config)
+            return 0 if shown else 1
         elif args.command == "run":
             if args.mode == "mtproto" and args.count is None:
                 from exporter.exporter import eligible_results
-                from scan import mode_folder
 
-                print_best10(
-                    eligible_results(run_pipeline(config, export=True), config.output),
-                    str(mode_folder(config, "mtproto")),
+                _show_best(
+                    config, eligible_results(run_pipeline(config, export=True), config.output), "mtproto"
                 )
             else:
                 cmd_best10(config, mode=args.mode, limit=args.count)
@@ -1390,6 +1408,8 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
                 commands[args.command](config)
             else:
                 commands[args.command](config, mode=args.mode, limit=args.count)
+        if args.command != "menu":
+            telegram_share.offer(config)
     except KeyboardInterrupt:
         print("\nCancelled.")
         return 130

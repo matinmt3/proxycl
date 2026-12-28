@@ -408,15 +408,83 @@ function qualityReason(proxy, strict) {
   return "در این نمونهٔ کوتاه، پاسخ تلگرام باثبات و اتصال‌های مجدد موفق بودند.";
 }
 
-async function copyText(text, button) {
+const faDigits = value => String(value).replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[digit]);
+const operators = new Map([
+  ["mci", "همراه اول"], ["hamrahaval", "همراه اول"], ["hamraheaval", "همراه اول"],
+  ["irancell", "ایرانسل"], ["mtn", "ایرانسل"], ["rightel", "رایتل"],
+  ["wifi", "وای‌فای"], ["mobile", "اینترنت همراه"], ["default", "نامشخص"],
+]);
+
+function telegramPost(current, rows) {
+  if (mode === "web" || current?.state !== "ready" || current.mode !== mode ||
+      current.network !== network || (current.summary.network ?? network) !== network) return null;
+  const summary = current.summary;
+  if (summary.verification_profile !== "telegram_session" || summary.provisional || summary.interrupted) return null;
+  const links = new Set();
+  let latest = 0;
+  for (const row of rows) {
+    if (evidenceState(row) !== "fresh" || supersededChoice(row, row.latest_observed_at ?? 0)) continue;
+    const connection = safeConnection(row, summary.verification_profile);
+    if (!connection) continue;
+    const when = row.latest_observed_at == null ? Date.parse(summary.completed_at) : row.latest_observed_at * 1000;
+    if (!Number.isFinite(when) || when <= 0 || when > Date.now()) continue;
+    const parsed = new URL(mode === "webproxy" ? row.web_link : connection);
+    // Channel posts use HTTPS, independent of the app-opening format selected on a card.
+    if (mode !== "webproxy" && [...parsed.searchParams.keys()].some(key => !["server", "port", "secret"].includes(key))) continue;
+    links.add((mode === "webproxy" ? "https://t.me/webproxy" : "https://t.me/proxy") + parsed.search);
+    latest = Math.max(latest, when);
+  }
+  if (!links.size) return null;
+  const operator = operators.get(network.toLowerCase().replace(/[-_]/g, "")) || network;
+  const time = new Date(latest);
+  const clock = [time.getHours(), time.getMinutes()].map(value => String(value).padStart(2, "0")).join(":");
+  const total = faDigits(links.size);
+  const lines = [
+    "🚀 **پروکسی‌های تست‌شده تلگرام**", "",
+    "📡 اپراتور: " + operator, "🕐 زمان تست: " + faDigits(clock),
+    links.size === 1 ? "✅ ۱ پروکسی با موفقیت متصل شد." : "✅ هر " + total + " پروکسی با موفقیت متصل شدند.",
+    "", "**لیست پروکسی‌ها:**", "",
+  ];
+  const icons = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
+  [...links].forEach((link, i) => lines.push(icons[i] + " پروکسی شماره " + faDigits(i + 1), link, ""));
+  lines.push("⚠️ توجه: پروکسی‌ها در زمان تست فعال بوده‌اند؛ پایداری اتصال در ساعات آینده تضمین‌شده نیست.",
+    "", "📌 پروکسی‌های جدید و تست‌شده:", "@SymexVPN");
+  return {text:lines.join("\n"), total};
+}
+
+function copyTelegramList() {
+  const button = byId("copy-telegram-list");
+  if (button.hidden) return;
+  // Recheck freshness and the current filters immediately before touching the clipboard.
+  const current = snapshots.get(mode);
+  const post = current && telegramPost(current, filteredRows(current).rows);
+  if (!post) {
+    render(current, true);
+    status("برای کپی فهرست، نتیجهٔ تازه و تأییدشده لازم است.", true);
+    return;
+  }
+  return copyText(post.text, button, post.total);
+}
+
+let toastTimer;
+async function copyText(text, button, total) {
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
     await navigator.clipboard.writeText(text);
+    if (total) {
+      const toast = byId("share-toast");
+      clearTimeout(toastTimer);
+      toast.textContent = "فهرست تلگرام با " + total + " پروکسی کپی شد.";
+      toast.hidden = false;
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
+      return;
+    }
     const label = button.textContent;
     button.textContent = "کپی شد";
     status("متن کپی شد.");
     setTimeout(() => { if (button.isConnected) button.textContent = label; }, 1800);
   } catch {
+    byId("share-toast").hidden = true;
     byId("copy-text").value = text;
     const dialog = byId("copy-dialog");
     if (typeof dialog.showModal === "function") dialog.showModal();
@@ -582,6 +650,9 @@ function scanReason(current) {
 
 function renderResults(current) {
   const visible = filteredRows(current);
+  const post = telegramPost(current, visible.rows);
+  byId("copy-telegram-list").hidden = !post;
+  if (post) byId("share-label").textContent = "کپی فهرست تلگرام · " + post.total;
   byId("results").replaceChildren(...visible.rows.map(proxy => resultCard(proxy, current.summary?.verification_profile || (mode === "web" ? "web" : "transport"))));
   byId("count-displayed").textContent = count(visible.rows.length);
   byId("result-count").textContent = `نمایش ${visible.rows.length} از ${visible.total} نتیجه`;
@@ -843,6 +914,15 @@ byId("clear-filters").addEventListener("click", () => {
   byId("protocol").value = "all";
   render(snapshots.get(mode), true);
   byId("search").focus();
+});
+byId("copy-telegram-list").addEventListener("click", copyTelegramList);
+document.addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
+      !(event.ctrlKey || event.metaKey) || !(event.code === "KeyS" || event.key?.toLowerCase() === "s") ||
+      event.target?.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(event.target?.tagName) ||
+      byId("copy-dialog").open || byId("copy-telegram-list").hidden) return;
+  event.preventDefault();
+  if (!event.repeat) return copyTelegramList();
 });
 byId("copy-command").addEventListener("click", event => copyCommand(event));
 byId("copy-resume").addEventListener("click", event => copyCommand(event, true));

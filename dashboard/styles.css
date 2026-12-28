@@ -99,6 +99,9 @@ code, .endpoint, .source-list li, .result-card { overflow-wrap: anywhere; }
 .filters { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(130px, 1fr)); gap: 12px; margin-bottom: 18px; }
 .field { min-width: 0; }
 .field label { display: block; color: var(--muted); font-size: .85rem; margin-bottom: 6px; }
+#copy-telegram-list { max-width: 100%; margin-bottom: 16px; color: var(--accent); border-color: currentColor; }
+#copy-telegram-list kbd { font-size: .8rem; white-space: nowrap; color: var(--text); padding: 2px 6px; border-radius: 5px; background: var(--surface-raised); }
+#share-toast { position: fixed; z-index: 5; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; pointer-events: none; }
 .results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; list-style: none; padding: 0; margin: 0; }
 .result-card { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 20px; }
 .result-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
@@ -148,6 +151,7 @@ dialog button { margin-top: 16px; }
   .section-heading { flex-direction: column; align-items: flex-start; gap: 5px; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .search-field { grid-column: 1 / -1; }
+  #copy-telegram-list { width: 100%; padding-inline: 8px; }
   .results { grid-template-columns: 1fr; gap: 12px; }
   .result-card { padding: 16px; }
   .terminal-hint { grid-template-columns: 1fr; padding: 16px; }

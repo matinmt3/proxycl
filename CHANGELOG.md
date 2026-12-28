@@ -2,6 +2,7 @@
 
 ## 5.0.0-beta.2 (local beta)
 
+- Copy the displayed fresh Telegram list as a Persian post with Ctrl+S, C at the terminal prompt, or the dashboard button.
 - Show field-specific media setup errors, allow private post entry and local corrections, and report unsuccessful transfers through the CLI exit code.
 - Keep the unconfirmed-logout warning visible if saving fails and use the installed Python for Windows media instructions.
 - Keep invalidated media rankings out of subsequent protocol checks until a new paired download completes.

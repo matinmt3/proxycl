@@ -165,6 +165,9 @@ def _pick(config, mode, goal, summary, rows, *, candidate_ids=None, measured_sin
                     "reliability_lower_bound",
                     "provisional",
                     "evidence_status",
+                    "oldest_observed_at",
+                    "latest_observed_at",
+                    "proof_max_age_seconds",
                     "evidence_expires_at",
                 )
                 if key in row

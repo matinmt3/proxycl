@@ -150,6 +150,9 @@
           <div class="field" id="link-format-field"><label for="link-format">قالب لینک MTProto</label><select id="link-format"><option value="tg">tg://proxy</option><option value="https">https://t.me/proxy</option></select></div>
           <div class="field" hidden><label for="limit">نمایش</label><select id="limit"><option value="10">۱۰ تای برتر</option></select></div>
         </div>
+        <button type="button" class="button quiet" id="copy-telegram-list" aria-keyshortcuts="Control+S Meta+S" hidden>
+          <span id="share-label">کپی فهرست تلگرام</span><kbd dir="ltr">Ctrl+S</kbd>
+        </button>
         <ol id="results" class="results" aria-label="نتایج پروکسی"></ol>
         <div id="empty-state" class="empty-state">
           <span class="empty-mark" aria-hidden="true">—</span>
@@ -184,8 +187,9 @@
     <footer>REVMAMAD <span>پردازش محلی · آزمون جداگانه · شواهد قابل بررسی</span></footer>
   </main>
 
+  <p id="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></p>
   <dialog id="copy-dialog" aria-labelledby="copy-title">
-    <form method="dialog"><h2 id="copy-title">کپی اتصال</h2><p>کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کنید.</p><label for="copy-text">متن اتصال</label><textarea id="copy-text" readonly rows="5" dir="ltr"></textarea><button class="button" type="submit">بستن</button></form>
+    <form method="dialog"><h2 id="copy-title">کپی دستی</h2><p>کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کنید.</p><label for="copy-text">متن برای کپی</label><textarea id="copy-text" readonly rows="7" dir="auto"></textarea><button class="button" type="submit">بستن</button></form>
   </dialog>
   <noscript><p class="noscript">برای نمایش نتایج محلی، جاوااسکریپت را فعال کنید. فایل‌های داشبورد روی همین دستگاه هستند.</p></noscript>
 </body>

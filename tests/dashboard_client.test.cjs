@@ -23,6 +23,7 @@ class Element {
 
 function client() {
   const elements = new Map();
+  const listeners = {};
   const element = id => {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
@@ -36,10 +37,10 @@ function client() {
     setTimeout() { return 0; }, clearTimeout() {},
     fetch() { return new Promise(() => {}); },
     document: {hidden: false, getElementById: element,
-      createElement() { return new Element(); }, addEventListener() {}},
+      createElement() { return new Element(); }, addEventListener(type, fn) { listeners[type] = fn; }},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../dashboard/dashboard.js"), "utf8"), context);
-  return {context, element};
+  return {context, element, listeners};
 }
 
 function strongRow(extra = {}) {
@@ -842,4 +843,124 @@ test("cached card actions stop after a newer rejection or a network switch", () 
     assert.equal(context.sent, undefined);
     assert.equal(vm.runInContext("compareSelection.size", context), 0);
   }
+});
+
+function shareClient(rows, mode = "mtproto", network = "mci") {
+  const ui = client();
+  const {context} = ui;
+  const reports = [];
+  context.navigator.clipboard = {async writeText(text) { reports.push(text); }};
+  context.current = strictSnapshot();
+  Object.assign(context.current, {network, mode, rows});
+  const n = rows.length;
+  Object.assign(context.current.summary, {network, strict_verified:n, transport_reachable:n, tested:n, verified:n});
+  const paint = () => vm.runInContext("network=current.network; mode=current.mode; snapshots.set(mode,current); render(current,true)", context);
+  paint();
+  const press = async extra => {
+    let blocked = false;
+    await ui.listeners.keydown({ctrlKey:true, key:"s", preventDefault() {blocked=true;}, ...extra});
+    return blocked;
+  };
+  return {...ui, reports, paint, press};
+}
+
+function shareRow(i, extra = {}) {
+  const server = "test-" + i + ".example";
+  return strongRow({rank:i, server, source:"personal", candidate_id:String(i).padStart(64, "0"),
+    latest_observed_at:new Date(2024, 3, 5, 8, 0, 0).getTime()/1000 + i*60,
+    tg_link:strongRow().tg_link.replace("proxy.example",server), ...extra});
+}
+
+test("Ctrl+S copies the exact Persian Telegram post with filtered rank order and local test time", async () => {
+  const rows = [shareRow(1), shareRow(2, {source:"hidden"}), shareRow(3, {avg_latency_ms:50})];
+  const {reports, element, press} = shareClient(rows);
+  element("search").value = "personal";
+  element("search").listeners.input();
+  element("sortBy").value = "avg_latency_ms";
+  element("sortBy").listeners.change();
+  assert.equal(element("copy-telegram-list").hidden, false);
+  assert.equal(await press({key:"س",code:"KeyS"}),true);
+  assert.deepEqual(reports, [[
+    "🚀 **پروکسی‌های تست‌شده تلگرام**", "",
+    "📡 اپراتور: همراه اول", "🕐 زمان تست: ۰۸:۰۳", "✅ هر ۲ پروکسی با موفقیت متصل شدند.", "",
+    "**لیست پروکسی‌ها:**", "", "1️⃣ پروکسی شماره ۱", rows[2].tg_link.replace("tg://","https://t.me/"), "",
+    "2️⃣ پروکسی شماره ۲", rows[0].tg_link.replace("tg://","https://t.me/"), "",
+    "⚠️ توجه: پروکسی‌ها در زمان تست فعال بوده‌اند؛ پایداری اتصال در ساعات آینده تضمین‌شده نیست.", "",
+    "📌 پروکسی‌های جدید و تست‌شده:", "@SymexVPN",
+  ].join("\n")]);
+  assert.equal(element("share-toast").hidden, false);
+  assert.match(element("share-toast").textContent, /۲/);
+});
+
+test("touch copy includes at most ten different Telegram links and renumbers at click time", async () => {
+  const rows = Array.from({length:11}, (_,i) => shareRow(i+1));
+  const {reports, element} = shareClient(rows, "mtproto", "irancell");
+  const copy = element("copy-telegram-list").listeners.click;
+  await copy();
+  assert.match(reports[0], /اپراتور: ایرانسل/);
+  assert.match(reports[0], /🔟 پروکسی شماره ۱۰/);
+  assert.doesNotMatch(reports[0], /test-11/);
+  Object.assign(rows[0], {evidence_expires_at:Date.now()/1000-1});
+  Object.assign(rows[1], {last_recheck_failed:true});
+  Object.assign(rows[2], {provisional:true});
+  Object.assign(rows[3], {tg_link:rows[3].tg_link + "&unexpected=1"});
+  Object.assign(rows[4], {tg_link:rows[0].tg_link});
+  Object.assign(rows[5], {latest_observed_at:Date.now()/1000 + 600});
+  Object.assign(rows[6], rows[7]);
+  await copy();
+  assert.match(reports[1], /هر ۳ پروکسی/);
+  assert.match(reports[1], /1️⃣ پروکسی شماره ۱\nhttps:\/\/t.me\/proxy\?server=test-8/);
+  assert.equal(reports[1].match(/https:/g).length,3);
+  assert.doesNotMatch(reports[1], /test-[1-7]\.|test-11|unexpected/);
+});
+
+test("sharing requires a complete fresh Telegram list on the selected network", async () => {
+  const ui = shareClient([shareRow(1)]);
+  const {context, paint, press, element} = ui;
+  for (const key of ["provisional","interrupted"]) {
+    context.current.summary[key] = true;
+    paint();
+    assert.equal(element("copy-telegram-list").hidden, true);
+    await press();
+    context.current.summary[key] = false;
+  }
+  for (const patch of [{verification_profile:"transport"}, {network:"other"}, {strict_verified:0}]) {
+    const saved = context.current.summary;
+    context.current.summary = {...saved, ...patch};
+    paint();
+    await press();
+    context.current.summary = saved;
+  }
+  paint();
+  vm.runInContext("network='mobile'", context);
+  await press();
+  paint();
+  context.current.rows[0].last_recheck_failed = true;
+  await press();
+  assert.equal(ui.reports.length, 0);
+  const web = shareClient([shareRow(1)],"web");
+  assert.equal(web.element("copy-telegram-list").hidden, true);
+  assert.equal(await web.press(), false);
+  assert.equal(web.reports.length, 0);
+});
+
+test("Telegram WEB and HTTPS sharing support Cmd+S, ignore editing and preserve manual copy fallback", async () => {
+  const {reports, press, element, context} = shareClient([{...webRow(), latest_observed_at:Date.now()/1000-10}], "webproxy", "default");
+  for (const target of [{tagName:"INPUT"}, {tagName:"SELECT"}, {tagName:"TEXTAREA"}, {isContentEditable:true}])
+    assert.equal(await press({target}), false);
+  for (const extra of [{ctrlKey:false}, {key:"t"}, {shiftKey:true}, {altKey:true}, {isComposing:true}])
+    assert.equal(await press(extra), false);
+  await press({repeat:true});
+  assert.equal(reports.length, 0);
+  assert.equal(await press({ctrlKey:false,metaKey:true}),true);
+  assert.match(reports[0], /اپراتور: نامشخص/);
+  assert.match(reports[0], /✅ ۱ پروکسی با موفقیت متصل شد\./);
+  assert.ok(reports[0].includes(webRow().web_link));
+  context.navigator.clipboard.writeText = async () => {throw Error("denied")};
+  await element("copy-telegram-list").listeners.click();
+  assert.equal(element("copy-text").value, reports[0]);
+  const telegram = shareClient([shareRow(1,{web_link:shareRow(1).tg_link.replace("tg://","https://t.me/")})],"telegram","home");
+  await telegram.press();
+  assert.match(telegram.reports[0], /اپراتور: home/);
+  assert.match(telegram.reports[0], /https:\/\/t.me\/proxy\?server=test-1/);
 });
