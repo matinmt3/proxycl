@@ -37,6 +37,7 @@ def _bounded_json(path, limit=1024 * 1024):
 
 
 def collect_diagnostics(config) -> dict:
+    from utils.budget_http import check_metered_http
     from utils.process_lock import OutputRootBusy, OutputRootLock
 
     checks = []
@@ -47,6 +48,13 @@ def collect_diagnostics(config) -> dict:
         except importlib.metadata.PackageNotFoundError:
             version = "unknown"
         checks.append({"name": module, "status": "pass" if available else "fail", "version": version})
+    try:
+        check_metered_http()
+    except Exception:
+        # HTTP client setup errors can contain private proxy URLs.
+        checks.append({"name": "metered_http", "status": "fail"})
+    else:
+        checks.append({"name": "metered_http", "status": "pass"})
     try:
         config.scan.validate()
         checks.append({"name": "scan_configuration", "status": "pass"})

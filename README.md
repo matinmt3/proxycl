@@ -1,6 +1,6 @@
-# REVMAMAD 5.0.0-beta.2
+# REVMAMAD 5.0.0-beta.3
 
-این بسته بتای دوم برای آزمون محلی است. برای اجرای همین ساخت از ZIP ویندوز یا Termux استفاده کنید. نصب آنلاین ویندوز در حال حاضر [بتای اول منتشرشده](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.1) را می‌گیرد.
+این بسته بتای سوم برای آزمون محلی ویندوز است. بررسی محدودیت مصرف در اسکن سریع با HTTPX 0.29 و تشخیص میان‌برهای ویندوز اصلاح شده‌اند. برای اجرای همین ساخت از ZIP ویندوز یا Termux استفاده کنید. نصب آنلاین ویندوز در حال حاضر [بتای اول منتشرشده](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.1) را می‌گیرد.
 
 - با `S` حداکثر ۳۰ مورد MTProto را در ۲ دقیقه و با سقف ۸ MiB امتحان کنید. سقف کوچک‌تر کاربر حفظ می‌شود. `L` نتایج ذخیره‌شده را بدون تست تازه نشان می‌دهد. `M` سایر گزینه‌ها را باز می‌کند و شماره‌های قبلی هم کار می‌کنند.
 - با `7` صف متوقف‌شده را ادامه دهید. برای آزمون مجدد همان فهرست از گزینهٔ `10` استفاده کنید. شکست بازآزمایی سریع لینک قبلی را کنار می‌گذارد. برای سنجش دوباره از گزینهٔ `10` یا یک اسکن تازه استفاده کنید.
@@ -22,9 +22,9 @@
 در پوشهٔ بسته، کنار `install.ps1` و ZIP و `SHA256SUMS.txt`، این فرمان‌ها را در PowerShell اجرا کنید. فایل‌ها را فقط از مبدأ مورد اعتماد بگیرید. مقدار هش را با گزارش ساخت مقایسه کنید.
 
 ```powershell
-$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.2.zip'
+$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.3.zip'
 $hash = ((Get-Content .\SHA256SUMS.txt -First 1) -split '\s+')[0]
-& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta2-win')
+& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta3-win')
 ```
 
 پس از نصب، `Run-REVMAMAD.cmd` را در پوشهٔ نصب اجرا کنید. راه‌اندازی دوباره به GitHub وابسته نیست. اجرای `.\Run-REVMAMAD.cmd update --check` فایل‌های نصب را بررسی می‌کند. برای بررسی بستهٔ بعدی، `--file $zip --sha256 $hash` را هم اضافه کنید. برای نصب، `--check` را بردارید. پس از ارتقای موفق، `.\Run-REVMAMAD.cmd update --rollback` ساخت قبلی را برمی‌گرداند. برای ترمیم فایل حذف‌شده همان بسته را با همان مسیر نصب دوباره اجرا کنید. تغییر وابستگی‌ها نیاز به نصب در پوشهٔ جداگانه دارد.
@@ -66,7 +66,7 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(c
 
 ## نصب آنلاین بتای اول در ویندوز
 
-در پوشهٔ همین بسته، اجرای فرمان زیر در PowerShell نسخهٔ عمومی `5.0.0-beta.1` را از GitHub دریافت و هش آن را بررسی می‌کند. مسیر نصب پیش‌فرض `Revmamad-v5-beta-win` زیر پوشهٔ کاربر است. برای بتای دوم از دستور نصب ZIP در ابتدای این صفحه استفاده کنید. در صورت نبود پایتون ۳٫۱۲ یا جدیدتر، نصب‌کننده از WinGet برای نصب پایتون استفاده می‌کند.
+در پوشهٔ همین بسته، اجرای فرمان زیر در PowerShell نسخهٔ عمومی `5.0.0-beta.1` را از GitHub دریافت و هش آن را بررسی می‌کند. مسیر نصب پیش‌فرض `Revmamad-v5-beta-win` زیر پوشهٔ کاربر است. برای بتای سوم از دستور نصب ZIP در ابتدای این صفحه استفاده کنید. در صورت نبود پایتون ۳٫۱۲ یا جدیدتر، نصب‌کننده از WinGet برای نصب پایتون استفاده می‌کند.
 
 ```powershell
 & .\install.ps1
@@ -74,7 +74,7 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(c
 
 ## نصب بستهٔ ZIP روی Termux
 
-فایل `REVMAMAD-v5.0.0-beta.2.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
+فایل `REVMAMAD-v5.0.0-beta.3.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
 
 ```bash
 (
@@ -82,8 +82,8 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(c
   pkg install -y python python-pip libexpat git clang make pkg-config termux-exec
   python -I -c 'import pyexpat'
   cd "$(mktemp -d "$HOME/revmamad-v5.XXXXXX")"
-  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.2.zip" .
-  cd Revmamad-v5.0.0-beta.2
+  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.3.zip" .
+  cd Revmamad-v5.0.0-beta.3
   sha256sum -c --quiet MANIFEST.sha256
   python -m pip install -r requirements-lite.txt
   python main.py selftest

@@ -1,6 +1,12 @@
 # Changelog
 
-## 5.0.0-beta.2 (local beta)
+## 5.0.0-beta.3 (local Windows test build)
+
+- Restore quick scans with HTTPX 0.29 while enforcing the feed and probe quotas. Validate the installed transport in both selftest and doctor.
+- Avoid untested HTTP transport versions in new Windows environments.
+- Ignore extended Windows key codes at the copy prompt to prevent F9 and Alt+R from copying links accidentally.
+
+## 5.0.0-beta.2
 
 - Copy the displayed fresh Telegram list as a Persian post with Ctrl+S, C at the terminal prompt, or the dashboard button.
 - Show field-specific media setup errors, allow private post entry and local corrections, and report unsuccessful transfers through the CLI exit code.

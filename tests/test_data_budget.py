@@ -247,3 +247,28 @@ async def test_local_http_stack_limit_is_not_a_failed_telegram_web_candidate(mon
     monkeypatch.setattr("telegram_webproxy.carrier.open_connection", unsupported)
     with pytest.raises(UnsupportedBudgetTransport):
         await probe(TelegramWebProxy("relay.example.com", KEY.hex()))
+
+
+@pytest.mark.asyncio
+async def test_httpx_029_metered_redirect_and_body_are_bounded(monkeypatch, feed_server):
+    # The Windows lite installer resolves HTTPX 0.29 even on older developer machines.
+    monkeypatch.setattr(httpx, "__version__", "0.29.0")
+    url, traffic = feed_server
+    async with httpx.AsyncClient(follow_redirects=True, trust_env=False) as client:
+        with scan_budget(2048, ScanController()) as budget:
+            metered_client(client, "feed")
+            assert (await client.get(url + "/redirect")).status_code == 200
+            assert 0 < budget.summary()["feed_bytes"] < 1024
+            with pytest.raises(FeedBudgetLimit):
+                await client.get(url + "/big")
+            assert budget.summary()["feed_bytes"] == 1024
+            assert budget.summary()["probe_bytes"] == 0
+    assert [path for path, _ in traffic] == ["/redirect", "/small", "/big"]
+
+
+@pytest.mark.asyncio
+async def test_unverified_httpx_version_never_silently_disables_metering(monkeypatch):
+    monkeypatch.setattr(httpx, "__version__", "0.30.0")
+    async with httpx.AsyncClient(trust_env=False) as client:
+        with scan_budget(2048, ScanController()), pytest.raises(UnsupportedBudgetTransport):
+            metered_client(client, "feed")

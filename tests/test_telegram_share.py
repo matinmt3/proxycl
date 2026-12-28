@@ -205,3 +205,20 @@ def test_ctrl_s_key_bypasses_xoff_and_restores_terminal(monkeypatch):
             assert termios.tcgetattr(slave) == original
     finally:
         os.close(master)
+
+
+@pytest.mark.parametrize("prefix,scan", [("\0", "C"), ("\0", "\x13"), ("\xe0", "c")])
+def test_windows_extended_keys_cannot_trigger_copy(prefix, scan, monkeypatch, tmp_path):
+    cfg = isolated(tmp_path)
+    copied = []
+    keys = iter([prefix, scan, "\r"])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(getwch=lambda: next(keys)))
+    monkeypatch.setattr(share, "copy_text", lambda text: copied.append(text) or True)
+    share.begin(cfg)
+    share.remember(cfg, "mtproto", tmp_path, rows())
+    share.offer(cfg)
+    assert not copied
+    assert next(keys, None) is None

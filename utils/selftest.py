@@ -247,6 +247,7 @@ def _check_dashboard_controls():
 def run_selftest(config) -> int:
     """Print PASS/FAIL, persist a credential-free JSON report, and return 0 or 1."""
     from main import __version__
+    from utils.budget_http import check_metered_http
 
     checks = []
     dependency_failed = False
@@ -257,6 +258,7 @@ def run_selftest(config) -> int:
     jobs.extend(
         [
             ("scan_config", lambda: config.scan.validate()),
+            ("metered_http", check_metered_http),
             ("crypto_runtime", _check_crypto),
             ("telegram_link_parser", _check_parser),
             ("telegram_web_link_parser", _check_web_parser),
@@ -296,6 +298,8 @@ def run_selftest(config) -> int:
     }
     if dependency_failed:
         print("Install missing runtime packages: python -m pip install -r requirements-lite.txt")
+    if any(row["name"] == "metered_http" and row["status"] == "fail" for row in checks):
+        print("Quick scans require HTTPX 0.27-0.29, HTTPCore 1.x and a supported HTTP transport.")
     try:
         from scan import network_folder
         from utils.scan_state import write_json_atomic

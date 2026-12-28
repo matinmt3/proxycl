@@ -81,6 +81,23 @@ class _Backend:
         await self.backend.sleep(seconds)
 
 
+def check_metered_http():
+    """Validate the actual quick-scan HTTP stack without making a network request."""
+    import asyncio
+
+    import httpx
+
+    from utils.data_budget import scan_budget
+    from utils.scan_control import ScanController
+
+    async def check():
+        async with httpx.AsyncClient() as client:
+            with scan_budget(2048, ScanController()):
+                metered_client(client, "feed")
+
+    asyncio.run(check())
+
+
 def metered_client(client, group):
     budget = current_budget()
     if budget is None:
@@ -88,11 +105,16 @@ def metered_client(client, group):
     import httpcore
     import httpx
 
-    error = "Installed HTTP transport does not support a bounded scan; no unmetered fallback"
+    error = (
+        "Installed HTTP transport does not support a bounded scan. "
+        "Check HTTPX 0.27-0.29, HTTPCore 1.x and the configured proxy transport. "
+        "No unmetered fallback was used."
+    )
     native_pools = (httpcore.AsyncConnectionPool, httpcore.AsyncHTTPProxy)
     if httpcore.__version__.split(".")[0] != "1" or httpx.__version__.split(".")[:2] not in (
         ["0", "27"],
         ["0", "28"],
+        ["0", "29"],
     ):
         raise UnsupportedBudgetTransport(error)
     if not isinstance(getattr(client, "_mounts", None), dict):

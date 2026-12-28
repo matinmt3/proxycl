@@ -20,7 +20,7 @@ from config.loader import AppConfig
 from utils import telegram_share
 from utils.logger import setup_logger
 
-__version__ = "5.0.0-beta.2"
+__version__ = "5.0.0-beta.3"
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 

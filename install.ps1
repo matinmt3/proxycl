@@ -238,7 +238,7 @@ try {
         $baseArgs = $python.Args
         & $python.Path @baseArgs -m venv (Join-Path $target '.venv')
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the application virtual environment. Fix the Python error and retry.' }
-        & $venvPython -m pip install --disable-pip-version-check --no-input --only-binary=:all: -r (Join-Path $target 'requirements-lite.txt')
+        & $venvPython -m pip install --disable-pip-version-check --no-input --only-binary=:all: -r (Join-Path $target 'requirements-lite.txt') 'httpx>=0.27,<0.30' 'httpcore>=1,<2'
         if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Check the pip error and rerun this installer.' }
         & $venvPython $launcherPath selftest
         if ($LASTEXITCODE -ne 0) { throw 'The application self-test failed. Check its output and retry.' }

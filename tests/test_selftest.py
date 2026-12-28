@@ -48,6 +48,7 @@ def test_real_offline_runtime_and_loopback_selftest(config, monkeypatch, capsys)
         "dependency_Crypto",
         "dependency_idna",
         "scan_config",
+        "metered_http",
         "crypto_runtime",
         "telegram_link_parser",
         "telegram_web_link_parser",
@@ -192,3 +193,16 @@ def test_report_write_failure_returns_failure_and_does_not_print_exception_conte
     output = capsys.readouterr().out
     assert "FAIL report_write (PermissionError)" in output
     assert "private" not in output
+
+
+def test_incompatible_metered_http_fails_offline_diagnostics(config, monkeypatch, capsys):
+    import httpx
+
+    from utils.doctor import collect_diagnostics
+
+    monkeypatch.setattr(httpx, "__version__", "0.30.0")
+    assert selftest.run_selftest(config) == 1
+    assert "FAIL metered_http" in capsys.readouterr().out
+    for report in (read_report(config), collect_diagnostics(config)):
+        assert not report["all_passed"]
+        assert [c["name"] for c in report["checks"] if c["status"] == "fail"] == ["metered_http"]

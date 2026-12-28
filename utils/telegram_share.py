@@ -143,7 +143,16 @@ def _key_reader():
     if sys.platform == "win32":
         import msvcrt
 
-        yield msvcrt.getwch
+        def read_key():
+            key = msvcrt.getwch()
+            if key in ("\x00", "\xe0"):
+                # Windows sends extended keys as two units. Their scan codes
+                # may look exactly like "C" (F9) or Ctrl+S (Alt+R).
+                msvcrt.getwch()
+                return None
+            return key
+
+        yield read_key
         return
     import termios
 
