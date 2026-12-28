@@ -3,6 +3,7 @@
 ## 5.0.0-beta.2 (local beta)
 
 - Show field-specific media setup errors, allow private post entry and local corrections, and report unsuccessful transfers through the CLI exit code.
+- Keep the unconfirmed-logout warning visible if saving fails and use the installed Python for Windows media instructions.
 - Keep invalidated media rankings out of subsequent protocol checks until a new paired download completes.
 - Refresh provisional dashboard cards on resume and discard old profile actions on network changes.
 - Point the Windows online installer at the published first beta and detect missing dashboard files. Use the local ZIP for beta 2.

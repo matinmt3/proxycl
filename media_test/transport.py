@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-from media_test.models import TELETHON_VERSION, BudgetExceeded, MediaSetupError
+from media_test.models import TELETHON_VERSION, BudgetExceeded, MediaSetupError, media_python_command
 from telegram_webproxy.models import TelegramWebProxy
 from tester.faketls import authenticate_server_hello, build_client_hello
 from tester.mtproto import _SessionTransport
@@ -103,16 +103,13 @@ class PinnedRoute:
 
 
 def require_telethon():
+    install = f"{media_python_command()} -m pip install -r requirements-media.txt"
     try:
         import telethon
     except ImportError:
-        raise MediaSetupError(
-            "Install the optional module with python -m pip install -r requirements-media.txt"
-        ) from None
+        raise MediaSetupError(f"Install the optional module with {install}") from None
     if telethon.__version__ != TELETHON_VERSION:
-        raise MediaSetupError(
-            f"Media tests require Telethon {TELETHON_VERSION}. Run python -m pip install -r requirements-media.txt"
-        )
+        raise MediaSetupError(f"Media tests require Telethon {TELETHON_VERSION}. Run {install}")
     return telethon
 
 

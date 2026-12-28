@@ -627,7 +627,7 @@ def _media_candidates(config, mode):
 
 
 def cmd_media_test(config, *, mode="mtproto", link=None, top=5, budget_mib=100, minutes=10):
-    from media_test.models import MediaInputError, MediaSettings
+    from media_test.models import MediaInputError, MediaSettings, MediaSetupError, media_python_command
     from media_test.report import write_report
     from media_test.runner import public_post, run_media_test
     from scan import mode_folder
@@ -654,15 +654,23 @@ def cmd_media_test(config, *, mode="mtproto", link=None, top=5, budget_mib=100, 
         if not candidates:
             raise MediaInputError(
                 "No fresh qualified result from a complete scan. Resume the saved scan or run "
-                f"python launcher.py best10 --mode {mode} --network {config.scan.network} --count 30"
+                f"{media_python_command()} launcher.py best10 --mode {mode} --network {config.scan.network} --count 30"
             )
         if link is None:
             link = public_post(None)
         document = run_media_test(
             candidates, network_profile=config.scan.network, message_link=link, settings=settings
         )
-        path = mode_folder(config, mode) / "media-report.json"
-        write_report(path, document)
+        # Let the user secure the session even if local storage fails.
+        if document.get("logout_status") == "not_confirmed":
+            _message("Logout unconfirmed. Check Telegram Settings > Devices and end the test session.")
+        try:
+            path = mode_folder(config, mode) / "media-report.json"
+            write_report(path, document)
+        except OSError:
+            raise MediaSetupError(
+                "Could not save the media report. Check free space and write access."
+            ) from None
     print(json.dumps(document, ensure_ascii=False, indent=2))
     _message(f"Independent media report: {path}")
     return document
@@ -687,8 +695,6 @@ def _media_command(config, **options) -> int:
     except Exception:
         _message("Media test did not finish. Check the connection and local storage, then retry.")
         return 1
-    if report.get("logout_status") == "not_confirmed":
-        _message("Logout unconfirmed. Check Telegram Settings > Devices and end the test session.")
     status = report.get("status")
     if status == "cancelled":
         return 130

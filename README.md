@@ -86,7 +86,15 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(c
 
 ## آزمون اختیاری دانلود در ترمینال
 
-ابتدا یک اسکن کامل و تازهٔ MTProto روی شبکهٔ موردنظر بگیرید. فرمان‌های زیر را در پوشهٔ برنامه اجرا کنید. در ویندوز از پایتون محیط نصب برنامه استفاده کنید.
+ابتدا یک اسکن کامل و تازهٔ MTProto روی شبکهٔ موردنظر بگیرید. فرمان‌ها را در پوشهٔ برنامه اجرا کنید. اگر نسخهٔ ویندوز را با نصب‌کننده گرفته‌اید، در PowerShell از پایتون همان نصب استفاده کنید.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-media.txt
+.\Run-REVMAMAD.cmd best10 --mode mtproto --network mobile --count 30
+.\Run-REVMAMAD.cmd media-test --mode mtproto --network mobile --top 1 --budget-mib 24
+```
+
+در Termux فرمان‌های زیر را اجرا کنید.
 
 ```bash
 python -m pip install -r requirements-media.txt

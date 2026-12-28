@@ -1,5 +1,6 @@
 """Terminal regression checks using exclusively synthetic input and no account access."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -123,9 +124,37 @@ def test_media_exit_status_and_unconfirmed_logout(config, monkeypatch, capsys, s
     def result(*a, **kw):
         return {"status": status, "logout_status": "not_confirmed", "ranked_candidate_ids": ["a" * 64]}
 
-    monkeypatch.setattr(main, "cmd_media_test", result)
+    monkeypatch.setattr(main, "_media_candidates", lambda *a: [qualified()])
+    monkeypatch.setattr(runner, "run_media_test", result)
+    monkeypatch.setattr("media_test.report.write_report", lambda *a: None)
     assert main.main(["media-test", "--link", POST]) == expected
-    assert "Devices" in output(capsys)
+    assert output(capsys).count("Devices") == 1
+
+
+def test_unconfirmed_logout_survives_write_error(config, monkeypatch, capsys):
+    def fail(*a):
+        raise OSError("private-report-path")
+
+    report = {"status": "complete", "logout_status": "not_confirmed"}
+    monkeypatch.setattr(main, "_media_candidates", lambda *a: [qualified()])
+    monkeypatch.setattr(runner, "run_media_test", lambda *a, **kw: report)
+    monkeypatch.setattr("media_test.report.write_report", fail)
+    assert main.main(["media-test", "--link", POST]) == 1
+    text = output(capsys)
+    assert text.count("Devices") == 1 and "save" in text
+    assert "private-report-path" not in text and POST not in text
+
+
+@pytest.mark.parametrize("module", [None, SimpleNamespace(__version__="0.1")])
+def test_windows_installer_guidance_uses_app_python(config, monkeypatch, capsys, module):
+    interpreter = Path(".venv/Scripts/python.exe").absolute()
+    monkeypatch.setattr(runner.sys, "executable", str(interpreter))
+    assert main.main(["media-test", "--link", POST]) == 1
+    assert r".\.venv\Scripts\python.exe launcher.py best10" in output(capsys)
+    monkeypatch.setattr(main, "_media_candidates", lambda *a: [qualified()])
+    monkeypatch.setitem(runner.sys.modules, "telethon", module)
+    assert main.main(["media-test", "--link", POST]) == 1
+    assert r".\.venv\Scripts\python.exe -m pip install -r requirements-media.txt" in output(capsys)
 
 
 def test_unsafe_terminal_fails_closed_in_cli(config, monkeypatch, capsys):

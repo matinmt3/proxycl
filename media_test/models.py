@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 MIB = 1024 * 1024
@@ -12,6 +14,13 @@ CHUNK_BYTES = 512 * 1024
 TELETHON_VERSION = "1.45.0"
 REPORT_SCHEMA = 1
 MEDIA_POLICY = "media-prefix-v1-experimental"
+
+
+def media_python_command() -> str:
+    """Match the Windows launcher's interpreter without exposing the user's home path."""
+    if Path(sys.executable) == Path(".venv/Scripts/python.exe").absolute():
+        return r".\.venv\Scripts\python.exe"
+    return "python"
 
 
 class MediaInputError(ValueError):
