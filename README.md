@@ -1,8 +1,10 @@
 # REVMAMAD
 
-## نصب یک‌خطی نسخهٔ 5.0.0-beta.2
+## نصب یک‌خطی نسخهٔ 5.0.0-beta.3
 
 در بخش مربوط به دستگاهتان دکمهٔ کپی را بزنید و دستور را داخل ترمینال اجرا کنید. نصب‌کننده بعد از نصب، منوی REVMAMAD را باز می‌کند.
+
+در بتای سوم، اسکن سریع با HTTPX 0.29 و کپی ناخواسته با کلیدهای F9 و Alt+R در ویندوز اصلاح شده‌اند. دستورهای زیر نسخهٔ جدید را به‌طور پیش‌فرض در پوشه‌ای جدا نصب می‌کنند. تنظیمات و نتایج نسخهٔ قبلی در پوشهٔ خودشان می‌مانند.
 
 ### ویندوز · PowerShell
 
@@ -10,7 +12,7 @@
 irm https://raw.githubusercontent.com/matinmt3/proxycl/main/win.ps1 | iex
 ```
 
-برای اجرای دوباره، `& "$HOME\Revmamad-v5-beta2-win\Run-REVMAMAD.cmd"` را در PowerShell بزنید.
+برای اجرای دوباره، `& "$HOME\Revmamad-v5-beta3-win\Run-REVMAMAD.cmd"` را در PowerShell بزنید.
 
 ### اندروید · Termux
 
@@ -18,7 +20,7 @@ irm https://raw.githubusercontent.com/matinmt3/proxycl/main/win.ps1 | iex
 bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/main/termux.sh)
 ```
 
-اگر `curl` نصب نیست، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-beta2 && python launcher.py` را بزنید.
+اگر `curl` نصب نیست، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-beta3 && python launcher.py` را بزنید.
 
 ### کپی فهرست برای تلگرام
 
@@ -28,7 +30,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/main/termux
 
 ۳. متن فارسی را در تلگرام بچسبانید. ساعت آزمون، نام شبکه، تعداد واقعی، حداکثر ده لینک به ترتیب نمایش و امضای `@SymexVPN` در متن می‌آید. برنامه پیامی ارسال نمی‌کند.
 
-[دانلود ZIP و گزارش آزمون بتای دوم](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.2) · [نصب‌کنندهٔ ویندوز](win.ps1) · [نصب‌کنندهٔ ترموکس](termux.sh)
+[دانلود ZIP و گزارش آزمون بتای سوم](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.3) · [نصب‌کنندهٔ ویندوز](win.ps1) · [نصب‌کنندهٔ ترموکس](termux.sh)
 
 ---
 

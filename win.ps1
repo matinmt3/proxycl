@@ -2,10 +2,10 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = '5.0.0-beta.2'
-    $sha256 = 'bf8c2ad1b6017e431d76860c23f7b9c4d93b6958a66fd7d145ebacf4ef321f13'
+    $version = '5.0.0-beta.3'
+    $sha256 = 'f529c34807fe0afc24f78dc56179064878adc7495cc220ffd18d696cb8938cde'
     $url = "https://github.com/matinmt3/proxycl/releases/download/v$version/REVMAMAD-v$version.zip"
-    $destination = Join-Path $HOME 'Revmamad-v5-beta2-win'
+    $destination = Join-Path $HOME 'Revmamad-v5-beta3-win'
     $archive = Join-Path ([IO.Path]::GetTempPath()) ("REVMAMAD-" + [guid]::NewGuid() + ".zip")
     try {
         Write-Host "Downloading REVMAMAD $version..."
