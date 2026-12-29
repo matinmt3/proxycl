@@ -217,6 +217,7 @@ class ScanController:
             "favourite_add": {"action", "mode", "network", "rank", "candidate_id"},
             "favourite_remove": {"action", "id"},
             "favourite_recheck": {"action", "mode", "network"},
+            "feedback": {"action", "mode", "network", "rank", "candidate_id", "outcome"},
             "doctor": {"action"},
             "media_report": {"action", "mode", "network"},
         }
@@ -275,6 +276,15 @@ class ScanController:
                             identity for identity in report["ranked_candidate_ids"] if identity in identities
                         ]
                     return {"report": report}
+                if action == "feedback":
+                    from utils.experience import record_current
+
+                    if set(body) != schemas[action]:
+                        raise ControlError("Feedback requires the displayed candidate, network and outcome")
+                    prepared = copy.copy(self._config)
+                    prepared.scan = copy.copy(self._config.scan)
+                    prepared.scan.network = network
+                    return record_current(prepared, mode, body["rank"], body["candidate_id"], body["outcome"])
                 if action == "source_import":
                     return {"imported": sources.import_document(body.get("document"))}
                 if action == "source_add":

@@ -20,21 +20,32 @@ INSTALLER = Path(__file__).resolve().parents[1] / "install.ps1"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requires Windows PowerShell")
-@pytest.mark.parametrize("scenario", ["default", "blank", "missing_dashboard", "healthy"])
+@pytest.mark.parametrize(
+    "scenario", ["default", "blank", "missing_dashboard", "healthy", "wrong_tag", "bad_digest"]
+)
 def test_online_installer_fetches_pinned_beta_only_when_needed(tmp_path, scenario):
     """Stop at the download boundary, before any installation or access to the network."""
-    target = tmp_path / "Revmamad-v5-beta-win"
+    target = tmp_path / "Revmamad-v5-beta4-win"
     if scenario in ("missing_dashboard", "healthy"):
-        path, digest = build(tmp_path, "5.0.0-beta.1")
+        path, digest = build(tmp_path, "5.0.0-beta.4")
         target.mkdir()
         windows._extract(path, digest, target)
-        windows._markers(target, PUBLIC_HASH, "5.0.0-beta.1")
+        windows._markers(target, PUBLIC_HASH, "5.0.0-beta.4")
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", target / ".venv"], check=True)
         if scenario == "missing_dashboard":
             (target / "dashboard/view.txt").unlink()
     script = r"""
 $ErrorActionPreference = 'Stop'
 if ($HOME -ne $env:TEST_HOME) { throw 'Unexpected test home' }
+function Invoke-RestMethod {
+    param($Uri, $TimeoutSec)
+    if ($Uri -cne "https://api.github.com/repos/matinmt3/proxycl/releases/tags/v5.0.0-beta.4") {throw 'Unexpected tag'}
+    $tag = "v$version"
+    $digest = 'sha256:904d30b846605cbe6e94ce918c927743edecd1dd660756bebf182df80e06e921'
+    if ($env:CASE -eq "wrong_tag") { $tag = "v4" }
+    if ($env:CASE -eq "bad_digest") { $digest = "bad" }
+    return @{draft=$false;tag_name=$tag;assets=@(@{name=$archiveName;browser_download_url=$archiveUrl;state='uploaded';digest=$digest})}
+}
 function Invoke-WebRequest {
     param([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec)
     Write-Output "request=$Uri hash=$archiveHash dir=$([IO.Path]::GetFileName($target))"
@@ -67,12 +78,15 @@ try {
     if scenario == "blank":
         assert "request=" not in result.stdout
         assert "Use -ArchivePath and -ArchiveSHA256 together" in result.stdout
+    elif scenario in ("wrong_tag", "bad_digest"):
+        assert "request=" not in result.stdout
+        assert "Missing or invalid matching release" in result.stdout
     elif scenario == "healthy":
         assert "request=" not in result.stdout
-        assert "5.0.0-beta.1 is installed" in result.stdout
+        assert "5.0.0-beta.4 is installed" in result.stdout
     else:
         expected = (
-            "https://github.com/matinmt3/proxycl/releases/download/v5.0.0-beta.1/REVMAMAD-v5.0.0-beta.1.zip"
+            "https://github.com/matinmt3/proxycl/releases/download/v5.0.0-beta.4/REVMAMAD-v5.0.0-beta.4.zip"
         )
         assert f"request={expected} hash={PUBLIC_HASH} dir={target.name}" in result.stdout
         assert "checksum differs" in result.stdout

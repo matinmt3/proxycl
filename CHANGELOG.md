@@ -1,6 +1,14 @@
 # Changelog
 
-## 5.0.0-beta.3 (local Windows test build)
+## 5.0.0-beta.4
+
+- Recheck saved routes and use remaining budgets for bounded discovery. Add optional foreground monitoring, six goals and local feedback summaries.
+- Add a six-section Persian dashboard and independent post editors for the terminal and browser.
+- Require timed, consistent media evidence for video estimates. Keep protocol qualification, user reports and media outcomes separate.
+- Add guided field trials, an optional two-hour follow-up, novice evidence and a per-network readiness report. Keep v1 as the default policy.
+- Resolve version-specific installers and add regression checks for archive selection and data preservation.
+
+## 5.0.0-beta.3
 
 - Restore quick scans with HTTPX 0.29 while enforcing the feed and probe quotas. Validate the installed transport in both selftest and doctor.
 - Avoid untested HTTP transport versions in new Windows environments.

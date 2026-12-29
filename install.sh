@@ -5,8 +5,8 @@
 set -euo pipefail
 
 REPO_URL="${REVMAMAD_REPO-https://github.com/matinmt3/proxycl.git}"
-REPO_BRANCH="${REVMAMAD_BRANCH-main}"
-REPO_DIR="${REVMAMAD_DIR-${HOME:-}/Revmamad}"
+REPO_BRANCH="${REVMAMAD_BRANCH-codex/telegram-v5-beta4}"
+REPO_DIR="${REVMAMAD_DIR-${HOME:-}/Revmamad-v5-beta4}"
 CLONE_DIR=""
 EXISTING_CHECKOUT=false
 

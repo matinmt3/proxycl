@@ -19,8 +19,8 @@ from pathlib import Path
 from config.loader import AppConfig
 from utils import telegram_share
 from utils.logger import setup_logger
+from version import __version__
 
-__version__ = "5.0.0-beta.3"
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 
@@ -844,6 +844,7 @@ def _network_name(value: str) -> str:
 
 def _menu_mode(*, telegram_only=False) -> str | None:
     options = {"1": "mtproto", "2": "telegram", "4": "webproxy"}
+    print("J) Connect     W) Monitor")
     print("1) MTProto    2) t.me/proxy")
     if not telegram_only:
         options["3"] = "web"
@@ -898,6 +899,7 @@ def _show_home(config):
     quick_seconds = min(scan.time_budget_seconds or 120, 120)
     quick_bytes = min(scan.data_budget_bytes or 8 * 1048576, 8 * 1048576)
     print(f"S) Quick MTProto  {quick_seconds:g}s / {quick_bytes / 1048576:g} MiB")
+    print("J) Connect     W) Monitor")
     print("1) MTProto    2) t.me/proxy")
     print("3) HTTP/SOCKS  11) Telegram WEB")
     print("4) Dashboard   7) Resume")
@@ -924,7 +926,9 @@ def _more_options():
     print("15) Sources     16) Media test")
     print("17) Save settings")
     print("19) Compare     20) Data limit")
-    print("21) Move queue   0) Back")
+    print("21) Move queue   T) Template")
+    print("F) Feedback    X) Insights")
+    print(" 0) Back")
     return input("Option: ").strip().lower()
 
 
@@ -946,7 +950,46 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
             return
         try:
             telegram_share.begin(config)
-            if choice in ("s", "quick"):
+            if choice in ("j", "connect"):
+                from utils.connect import interact
+
+                interact(config, open_browser=open_browser)
+            elif choice in ("w", "monitor"):
+                from utils.connect import monitor
+
+                interval = _positive_int(input("Interval 5/15/30/60 minutes [15]: ").strip() or "15")
+                rounds = _positive_int(input("Rounds 1-25 [3]: ").strip() or "3")
+                alert = input("Terminal bell on quality loss? [y/N]: ").lower().strip() == "y"
+                monitor(config, interval=interval, rounds=rounds, alert=alert)
+            elif choice == "t":
+                telegram_share.configure(config)
+            elif choice == "f":
+                from dashboard.data import snapshot
+                from scan import network_folder
+                from utils.experience import OUTCOMES, record_current
+
+                mode = _menu_mode(telegram_only=True)
+                if not mode:
+                    continue
+                view = snapshot(network_folder(config), mode)
+                for row in view["rows"][:10]:
+                    print(f"{row['rank']}. {row['server']}:{row['port']}")
+                rank = _positive_int(input("Result number: "))
+                row = next((r for r in view["rows"][:10] if r["rank"] == rank), None)
+                if not row:
+                    raise ValueError("Choose a current top ten result")
+                code = input("1 OK  2 Slow  3 Media slow  4 Drops  5 Failed  6 Unsure  Enter skip: ").strip()
+                if code in ("1", "2", "3", "4", "5", "6"):
+                    record_current(config, mode, rank, row["candidate_id"], OUTCOMES[int(code) - 1])
+                    print("Feedback saved on this device.")
+            elif choice == "x":
+                from scan import mode_folder
+                from utils.experience import report
+
+                mode = _menu_mode(telegram_only=True)
+                if mode:
+                    print(json.dumps(report(mode_folder(config, mode)), indent=2))
+            elif choice in ("s", "quick"):
                 _quick_scan(config)
             elif choice in ("l", "latest"):
                 mode = _menu_mode()
@@ -1037,7 +1080,12 @@ def interactive_menu(config: AppConfig, *, open_browser: bool = True):
 
                 mode = _menu_mode(telegram_only=True)
                 if mode:
-                    goal = input("Goal [message] / download: ").strip().lower() or "message"
+                    goal = (
+                        input("Goal [message] / download / video / stability / balanced / lite: ")
+                        .strip()
+                        .lower()
+                        or "message"
+                    )
                     action = quick_choice if choice == "18" else compare_choices
                     result = action(config, mode=mode, goal=goal)
                     if print_choice(result) and choice == "18":
@@ -1141,6 +1189,9 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
             "selftest",
             "recheck",
             "quick-open",
+            "connect",
+            "monitor",
+            "insights",
             "compare",
             "field",
             "add-webproxy",
@@ -1184,7 +1235,14 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
     parser.add_argument(
         "--from-network", type=_network_name, help="retest a stopped candidate pool on --network"
     )
-    parser.add_argument("--goal", choices=("message", "download"), help="quick-open or compare goal")
+    from utils.goals import GOALS
+
+    parser.add_argument("--goal", choices=GOALS, help="connect, quick-open or compare goal")
+    parser.add_argument(
+        "--interval", type=int, choices=(5, 15, 30, 60), help="foreground monitor interval in minutes"
+    )
+    parser.add_argument("--rounds", type=_positive_int, help="monitor rounds, 1 to 25")
+    parser.add_argument("--alert", action="store_true", help="sound the terminal bell if quality drops")
     parser.add_argument("--candidate-id", action="append", help="display ID to compare (up to three)")
     parser.add_argument("--open", action="store_true", help="open the first freshly rechecked Telegram link")
     parser.add_argument("--read-only", action="store_true", help="disable local dashboard scan controls")
@@ -1242,10 +1300,14 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         parser.error("Use field as the first argument, e.g. field --help")
     if args.from_network and (args.command != "best10" or args.resume or not args.network):
         parser.error("--from-network requires best10 with an explicit destination --network and no --resume")
-    if (args.open and args.command != "quick-open") or (args.candidate_id and args.command != "compare"):
-        parser.error("--open requires quick-open and --candidate-id requires compare")
-    if args.goal and args.command not in ("quick-open", "compare"):
-        parser.error("--goal requires quick-open or compare")
+    if args.command != "monitor" and (args.interval or args.rounds or args.alert):
+        parser.error("--interval, --rounds and --alert require monitor")
+    if (args.open and args.command not in ("quick-open", "connect")) or (
+        args.candidate_id and args.command != "compare"
+    ):
+        parser.error("--open requires quick-open or connect and --candidate-id requires compare")
+    if args.goal and args.command not in ("quick-open", "compare", "connect"):
+        parser.error("--goal requires quick-open, connect or compare")
     if args.data_mib and args.command not in (
         "best10",
         "run",
@@ -1253,6 +1315,8 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
         "dashboard",
         "compare",
         "quick-open",
+        "connect",
+        "monitor",
         "export",
         "json",
         "csv",
@@ -1312,16 +1376,48 @@ def main(argv: list[str] | None = None, *, managed_runtime: bool = False) -> int
                 log_dir=config.logging.log_dir,
                 level=getattr(logging, config.logging.level),
             )
-        if args.command in ("best10", "run", "benchmark", "top", "recheck", "export", "quick-open"):
+        if args.command in (
+            "best10",
+            "run",
+            "benchmark",
+            "top",
+            "recheck",
+            "export",
+            "quick-open",
+            "connect",
+        ):
             telegram_share.begin(config)
         if args.command == "menu":
             interactive_menu(config, open_browser=not args.no_browser)
         elif args.from_network:
             transfer_pool(config, args.from_network, mode=args.mode, limit=args.count)
-        elif args.command in ("quick-open", "compare"):
+        elif args.command == "insights":
+            from scan import mode_folder
+            from utils.experience import report
+
+            print(json.dumps(report(mode_folder(config, args.mode)), indent=2))
+        elif args.command == "monitor":
+            from utils.connect import monitor
+
+            return (
+                0
+                if monitor(
+                    config,
+                    mode=args.mode,
+                    interval=args.interval or 15,
+                    rounds=args.rounds or 3,
+                    alert=args.alert,
+                )
+                else 1
+            )
+        elif args.command in ("quick-open", "compare", "connect"):
             from utils.quick_choice import compare_choices, print_choice, quick_choice
 
-            if args.command == "quick-open":
+            if args.command == "connect":
+                from utils.connect import connect
+
+                result = connect(config, mode=args.mode, goal=args.goal or "message")
+            elif args.command == "quick-open":
                 result = quick_choice(config, mode=args.mode, goal=args.goal or "message")
             else:
                 result = compare_choices(

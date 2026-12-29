@@ -131,9 +131,9 @@ class OfflineInstall:
         self.bin = root / "mock bin"
         self.bin.mkdir()
         self.log = root / "commands.tsv"
-        self.target = self.home / "Revmamad"
+        self.target = self.home / "Revmamad-v5-beta4"
         self.repo = DEFAULT_REPO
-        self.branch = "main"
+        self.branch = "codex/telegram-v5-beta4"
         self.options = {}
         for name, source in MOCKS.items():
             file = self.bin / name
@@ -296,7 +296,7 @@ def test_existing_checkout_updates_without_losing_files(offline_install, gitfile
     assert not run.calls("pkg", "update") and not run.calls("pkg", "install")
     assert not run.calls("python", "-I")
     bootstrap = [e for e in run.events if e[0] == "python" and e[1].endswith("/update_bootstrap.py")]
-    assert len(bootstrap) == 1 and bootstrap[0][-2:] == [shell_path(run.target), "main"]
+    assert len(bootstrap) == 1 and bootstrap[0][-2:] == [shell_path(run.target), run.branch]
     assert (run.target / "user-note.txt").read_text(encoding="utf-8") == "keep"
 
 
@@ -310,7 +310,10 @@ def test_existing_incomplete_runtime_has_a_safe_separate_recovery_instruction(of
     assert run.result.returncode == 1
     assert "base Python dependencies" in run.result.stderr
     assert "REVMAMAD_DIR=" in run.result.stderr and ".recovery-2" in run.result.stderr
-    assert "https://raw.githubusercontent.com/matinmt3/proxycl/main/install.sh" in run.result.stderr
+    assert (
+        "https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5-beta4/install.sh"
+        in run.result.stderr
+    )
     assert not run.calls("git", "clone") and not run.calls("python", "-m")
     assert not run.calls("pkg", "update") and not run.calls("pkg", "install")
     assert not run.calls("python", "launcher.py")

@@ -187,9 +187,7 @@ def _restore_collection(collector, config, candidates, reports, mode=None):
     sources = (
         config.webproxy_sources
         if mode == "webproxy"
-        else config.web_sources
-        if mode == "web"
-        else config.sources
+        else config.web_sources if mode == "web" else config.sources
     )
     enabled = [source for source in sources if source.enabled]
     names = {}
@@ -243,7 +241,13 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
     scan_controller = getattr(config, "_scan_controller", None) or ScanController()
     command = getattr(config, "_scan_command", "best10")
     favourite_proxies = getattr(config, "_favourite_proxies", None)
+    preferences = config
     config = replace(config, scan=replace(config.scan))
+    if command == "connect" and mode in ("mtproto", "telegram") and favourite_proxies is None:
+        from utils.experience import discovery_sources
+
+        config.sources = discovery_sources(preferences, 3 if limit == 4 else 8)
+        print(f"Quick discovery: {len(config.sources)} sources. Use a full scan for all sources.")
     config._scan_controller = scan_controller
     config._scan_command = command
     config._scan_collection_deadline = (
@@ -347,6 +351,12 @@ def _run_scan_owned(config: AppConfig, mode: str, limit: int | None, export: boo
             print("Time budget exhausted during source collection; no probes were started.", flush=True)
         except asyncio.CancelledError as exc:
             raise KeyboardInterrupt("Collection stopped; previous saved scans are preserved") from exc
+        # Only the opt-in connect action can bias a new discovery queue.
+        # Full scans, frozen trials, favourites and resumed scans keep their order.
+        if command == "connect" and favourite_proxies is None:
+            from utils.experience import prioritize
+
+            candidates = prioritize(candidates, preferences, mode, limit)
         collected_count = len(candidates)
         selected = candidates if limit is None else candidates[:limit]
         context.update(

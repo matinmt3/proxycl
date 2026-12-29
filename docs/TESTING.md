@@ -1,3 +1,19 @@
+# REVMAMAD 5.0.0-beta.4 validation
+
+Run the following checks on the extracted, manifest-verified package in a disposable profile.
+
+```bash
+python main.py selftest
+python main.py doctor
+python -m pytest -q
+node --test tests/dashboard_client.test.cjs tests/dashboard_presentation.test.cjs
+python main.py field readiness
+```
+
+Use [the field protocol](V5-FIELD-FA.md) and [the release criteria](RELEASE-GATES.json) for the exact build under test. An empty field ledger is not evidence of success. Keep synthetic sessions, emulated Android, physical Termux, real client observations, public WEB connectivity and authenticated media results separate. The sections below document earlier releases only.
+
+---
+
 # Version 4.0.0-rc.3 validation
 
 Date: 2026-10-25. This is a **prerelease**. The release asset `RELEASE-VALIDATION.json` records the exact source commit, ZIP hash and extracted-artifact checks. Earlier evidence is retained in [RC2](archive/TESTING-v4-rc2.md), [RC1](archive/TESTING-v4-rc1.md) and [v3.4](archive/TESTING-v3.4.md). Repeated or overlapping suites are not added together.

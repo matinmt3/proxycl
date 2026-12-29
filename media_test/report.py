@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from media_test.models import MEDIA_POLICY, MIB, REPORT_SCHEMA
+from media_test.models import CHUNK_BYTES, MEDIA_POLICY, MIB, REPORT_SCHEMA
 from utils.recheck_state import failures_since
 
 STATUSES = {
@@ -41,6 +41,39 @@ def _number(value, *, default=0):
 
 def _digest(value):
     return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else ""
+
+
+def trusted_video_round(round_data) -> bool:
+    """Require a full timed sample consistent with measure_round, not a claimed flag."""
+    if not isinstance(round_data, dict) or round_data.get("status") != "complete":
+        return False
+    size = round_data.get("bytes")
+    elapsed = round_data.get("elapsed_seconds")
+    first = round_data.get("ttfb_ms")
+    stalls = round_data.get("stalls")
+    rate = round_data.get("mbps")
+    if (
+        round_data.get("short_sample") is not False
+        or not _digest(round_data.get("sha256"))
+        or type(size) is not int
+        or not CHUNK_BYTES <= size <= 8 * MIB
+        or size % CHUNK_BYTES
+        or type(elapsed) not in (int, float)
+        or not 2 <= elapsed <= 600
+        or type(first) not in (int, float)
+        or not 0 <= first <= elapsed * 1000 + 0.001
+        or type(stalls) is not int
+        or not 0 <= stalls < size // CHUNK_BYTES
+        or first + stalls * 100 > elapsed * 1000 + 0.001
+        or type(rate) not in (int, float)
+    ):
+        return False
+    # Both elapsed seconds and decimal Mbps are rounded independently to six places.
+    half_unit = 0.0000005
+    megabits = size * 8 / 1_000_000
+    low = megabits / (elapsed + half_unit) - half_unit
+    high = megabits / (elapsed - half_unit) + half_unit
+    return low <= rate <= high
 
 
 def _network(value):
@@ -118,7 +151,8 @@ def safe_report(document: dict, *, max_age_seconds: float = 1800) -> dict:
                         for key in ("bytes", "elapsed_seconds", "ttfb_ms", "stalls", "mbps")
                     },
                     "sha256": _digest(item.get("sha256")),
-                    "short_sample": bool(item.get("short_sample", True)),
+                    # Preserve legacy download rankings but never imply long video evidence.
+                    "short_sample": not trusted_video_round(item),
                 }
             )
         rows.append(

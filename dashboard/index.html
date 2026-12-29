@@ -10,7 +10,7 @@
 </head>
 <body>
   <a class="skip-link" href="#results-title">رفتن به نتایج</a>
-  <main class="shell">
+  <main class="shell" id="home" tabindex="-1">
     <header class="topbar">
       <div class="brand">
         <svg class="radar-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
@@ -18,7 +18,7 @@
           <path d="M24 3v21l15 15M3 24h12M24 36v9M36 24h9"/>
           <circle class="radar-dot" cx="24" cy="24" r="3"/>
         </svg>
-        <div><h1 dir="ltr">REVMAMAD</h1><p class="eyebrow">آزمون محلی <span class="version" dir="ltr">5.0.0-beta.2</span></p></div>
+        <div><h1 dir="ltr">REVMAMAD</h1><p class="eyebrow">آزمون محلی <span class="version" dir="ltr">5.0.0-beta.4</span></p></div>
       </div>
       <div class="toolbar">
         <button id="theme-toggle" class="button quiet" type="button" aria-pressed="false" title="حالت روشن">
@@ -33,6 +33,15 @@
       </div>
     </header>
 
+    <nav class="section-nav" aria-label="بخش‌های داشبورد">
+      <a href="#home" aria-current="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3z"/></svg>خانه</a>
+      <a href="#scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4m0 8v4h-5M8 20H3v-4m0-4h18"/></svg>اسکن</a>
+      <a href="#results-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11M3 5l2 2 2-3m-4 8 2 2 2-3m-4 7 2 2 2-3"/></svg>نتایج</a>
+      <a href="#history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8m7-11v5l3 2"/></svg>تاریخچه</a>
+      <a href="#sources"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="9" ry="3"/><path d="M3 6v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0"/></svg>منابع</a>
+      <a href="#preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></svg>تنظیمات</a>
+    </nav>
+
     <div class="mode-tabs" role="tablist" aria-label="نوع پروکسی">
       <button id="tab-mtproto" type="button" role="tab" aria-selected="true" aria-controls="proxy-panel" data-mode="mtproto"><b dir="ltr">MTProto</b><span>تلگرام</span></button>
       <button id="tab-webproxy" type="button" role="tab" aria-selected="false" aria-controls="proxy-panel" tabindex="-1" data-mode="webproxy" aria-label="Telegram WEB Proxy"><b dir="ltr">WEB</b><span>تلگرام آزمایشی</span></button>
@@ -40,6 +49,12 @@
     </div>
 
     <section id="proxy-panel" role="tabpanel" aria-labelledby="tab-mtproto" tabindex="-1">
+      <div class="home-action" id="home-action" hidden>
+        <div><strong id="home-network"></strong><span id="home-state"></span></div>
+        <button class="button primary" id="home-quick" type="button">اتصال سریع</button>
+      </div>
+      <div id="scan" tabindex="-1">
+      <p id="scan-readonly" class="measurement-note" hidden>فقط نمایش نتایج فعال است. <a href="#terminal">فرمان اجرای آزمون</a> را در ترمینال وارد کنید.</p>
       <section id="scan-controls" class="scan-controls" aria-labelledby="control-title" hidden>
         <div class="progress-heading">
           <h2 id="control-title">آزمون روی این دستگاه</h2>
@@ -95,6 +110,8 @@
         <p id="progress-meta" class="muted" aria-live="polite"></p>
       </section>
 
+      </div>
+
       <div class="snapshot-heading">
         <div><p class="eyebrow" id="mode-label">پروکسی تلگرام</p><h2 id="mode-title">بهترین اتصال‌های MTProto شما</h2></div>
         <span class="pill" id="connection-state">نتایج محلی</span>
@@ -112,7 +129,7 @@
         <div class="quick-heading">
           <h3 id="quick-title">انتخاب برای تلگرام</h3>
           <div class="field"><label for="choice-goal">کاربرد اتصال</label>
-            <select id="choice-goal"><option value="message">پاسخ‌گویی به پیام</option><option value="download">دانلود مدیا</option></select>
+            <select id="choice-goal"><option value="message">پاسخ‌گویی به پیام</option><option value="stability">پایداری اتصال</option><option value="balanced">متعادل</option><option value="lite">کم‌مصرف · یک اتصال</option><option value="download">دانلود مدیا</option><option value="video">ویدئو · برآورد مدیا</option></select>
           </div>
         </div>
         <p class="measurement-note" id="quick-hint">سه اتصال تازهٔ همین شبکه را بسنجید یا از کارت‌ها انتخاب کنید.</p>
@@ -120,6 +137,7 @@
           <button id="control-quick-open" type="button" class="button primary">بازآزمایی و دریافت لینک</button>
           <button id="compare-choices" type="button" class="button quiet">مقایسهٔ سه اتصال</button>
         </div>
+        <p id="choice-guide" class="measurement-note"></p>
         <div id="choice-result" class="source-list" role="status" aria-live="polite"></div>
       </section>
 
@@ -128,17 +146,11 @@
         <span id="freshness" class="pill neutral">در انتظار نتیجه</span>
       </div>
 
-      <details class="health history-panel"><summary>آزمون‌های اخیر این شبکه <span id="history-count"></span></summary><p class="measurement-note">تاریخچه فقط برای مقایسه است. انتخاب اتصال به آزمون تازه نیاز دارد.</p><ol id="history-list" class="source-list"></ol></details>
       <div class="metrics" aria-label="شمارنده‌های آزمون">
         <article class="metric"><span>انتخاب‌شده</span><strong id="count-selected">—</strong><small>پروکسی برای آزمون</small></article>
         <article class="metric"><span>آزموده‌شده</span><strong id="count-tested">—</strong><small id="tested-description">آزمون کامل‌شده</small></article>
         <article class="metric accent"><span id="verified-label">تأیید دقیق</span><strong id="count-verified">—</strong><small id="verified-description">جلسه‌های واجد شرایط</small></article>
         <article class="metric"><span>نمایش‌داده‌شده</span><strong id="count-displayed">0</strong><small>نتایج فعلی</small></article>
-      </div>
-
-      <div class="health-row">
-        <details class="health"><summary><span id="source-summary">وضعیت منابع</span></summary><ul id="source-list" class="source-list"></ul></details>
-        <details class="health"><summary><span id="failure-summary">علت شکست‌ها</span></summary><ul id="failure-list" class="source-list"></ul></details>
       </div>
 
       <section class="results-section" aria-labelledby="results-title">
@@ -153,6 +165,7 @@
         <button type="button" class="button quiet" id="copy-telegram-list" aria-keyshortcuts="Control+S Meta+S" hidden>
           <span id="share-label">کپی فهرست تلگرام</span><kbd dir="ltr">Ctrl+S</kbd>
         </button>
+        <a id="edit-post" class="button post-settings" href="#preferences" hidden>تنظیم و پیش‌نمایش متن</a>
         <ol id="results" class="results" aria-label="نتایج پروکسی"></ol>
         <div id="empty-state" class="empty-state">
           <span class="empty-mark" aria-hidden="true">—</span>
@@ -162,6 +175,23 @@
         </div>
       </section>
 
+
+      <h2 class="area-title" id="history" tabindex="-1">تاریخچهٔ این شبکه</h2>
+      <section id="experience-panel" aria-labelledby="experience-title" hidden>
+        <h3 id="experience-title">بازخوردهای شما</h3>
+        <p class="measurement-note">پس از امتحان یک پروکسی در تلگرام، تجربه‌تان را روی کارت همان پروکسی ثبت کنید. این گزارش‌ها محلی‌اند و در تأیید اتصال فعلی نقشی ندارند.</p>
+        <div class="experience-periods" id="experience-periods"></div>
+        <details class="scan-guide" id="hour-breakdown" hidden><summary>بازآزمایی‌های موفق در هر ساعت · ۳۰ روز اخیر</summary><div id="experience-hours"></div></details>
+        <ul id="experience-tips" class="source-list"></ul>
+      </section>
+      <details class="health history-panel"><summary>آزمون‌های اخیر این شبکه <span id="history-count"></span></summary><p class="measurement-note">تاریخچه به مقایسه و انتخاب موارد بازآزمایی کمک می‌کند. تأیید اتصال به آزمون تازه نیاز دارد.</p><ol id="history-list" class="source-list"></ol></details>
+      <details class="health" id="media-panel"><summary>گزارش آزمون اختیاری مدیا</summary><p class="measurement-note">ورود حساب فقط در ترمینال انجام می‌شود. این بخش فقط گزارش بدون اطلاعات حساب را نمایش می‌دهد.</p><div id="media-report" class="source-list">گزارشی موجود نیست.</div></details>
+
+      <h2 class="area-title" id="sources" tabindex="-1">منابع و خطاهای آزمون</h2>
+      <div class="health-row">
+        <details class="health"><summary><span id="source-summary">وضعیت منابع</span></summary><ul id="source-list" class="source-list"></ul></details>
+        <details class="health"><summary><span id="failure-summary">علت شکست‌ها</span></summary><ul id="failure-list" class="source-list"></ul></details>
+      </div>
 
       <section id="personal-library" class="scan-controls" aria-labelledby="library-title" hidden>
         <h3 id="library-title">منابع و علاقه‌مندی‌های شما</h3>
@@ -174,9 +204,37 @@
         <details class="health"><summary>علاقه‌مندی‌های این شبکه</summary><ul id="library-favourites" class="source-list"></ul><button id="favourites-recheck" class="button" type="button">بازآزمایی علاقه‌مندی‌ها</button></details>
         <p id="library-feedback" class="control-feedback" role="status" aria-live="polite"></p>
       </section>
-      <details class="health" id="media-panel"><summary>گزارش آزمون اختیاری مدیا</summary><p class="measurement-note">ورود حساب فقط در ترمینال انجام می‌شود. این بخش فقط گزارش بدون اطلاعات حساب را نمایش می‌دهد.</p><div id="media-report" class="source-list">گزارشی موجود نیست.</div></details>
-
-      <aside class="terminal-hint" aria-label="اجرای آزمون در ترمینال">
+      <h2 class="area-title" id="preferences" tabindex="-1">تنظیمات</h2>
+      <section class="scan-controls" aria-labelledby="post-title" id="post-settings">
+        <div class="progress-heading">
+          <h3 id="post-title">قالب فهرست تلگرام</h3>
+          <button id="share-reset" class="button quiet" type="button">بازنشانی قالب</button>
+        </div>
+        <p class="measurement-note">تنظیمات برای همین زبانه‌اند. کپی با <kbd dir="ltr">Ctrl+S</kbd> هم از این قالب و ترتیب نتایج فعلی استفاده می‌کند.</p>
+        <div class="control-fields post-fields">
+          <div class="field"><label for="share-limit">حداکثر تعداد</label><select id="share-limit"><option value="3">۳ پروکسی</option><option value="5">۵ پروکسی</option><option value="10" selected>۱۰ پروکسی</option></select></div>
+          <div class="field"><label for="share-heading">عنوان پیام</label><input id="share-heading" maxlength="80" autocomplete="off" placeholder="پروکسی‌های تست‌شده تلگرام"></div>
+          <div class="field"><label for="share-item">نام هر مورد با جایگاه <bdi dir="ltr">{n}</bdi> برای شماره</label><input id="share-item" maxlength="81" autocomplete="off" placeholder="پروکسی شماره {n}"></div>
+          <div class="field"><label for="share-channel">شناسهٔ کانال</label><input id="share-channel" dir="ltr" maxlength="33" autocomplete="off" spellcheck="false" placeholder="@SymexVPN"></div>
+        </div>
+        <div class="post-flags">
+          <label><input id="share-no-channel" type="checkbox">بدون امضای کانال</label>
+          <label><input id="share-date" type="checkbox">تاریخ شمسی</label>
+          <label><input id="share-latency" type="checkbox">پینگ تلگرام (p95)</label>
+          <label><input id="share-type" type="checkbox">نوع پروکسی</label>
+          <label><input id="share-unique" type="checkbox">حذف موارد آخرین کپی این شبکه و گروه</label>
+        </div>
+        <p id="share-info" class="control-feedback" role="status"></p>
+        <details class="scan-guide" id="post-preview">
+          <summary>پیش‌نمایش متن همراه با کلیدهای اتصال</summary>
+          <textarea id="preview-text" aria-label="پیش‌نمایش فهرست" rows="9" dir="rtl" spellcheck="false" readonly></textarea>
+        </details>
+        <div class="post-buttons">
+          <button id="copy-preview" type="button" class="button primary" disabled>کپی فهرست</button>
+          <a href="#results-title" class="button post-settings">بازگشت به نتایج</a>
+        </div>
+      </section>
+      <aside id="terminal" class="terminal-hint" aria-label="اجرای آزمون در ترمینال">
         <div><strong id="terminal-title">فرمان‌های ترمینال</strong><p id="terminal-description">این داشبورد نتایج ذخیره‌شده را نشان می‌دهد. ترمینال را باز نگه دارید.</p></div>
         <code id="scan-command" dir="ltr">python main.py best10 --mode mtproto --count ALL</code>
         <button id="copy-command" class="button quiet" type="button">کپی فرمان</button>
@@ -188,6 +246,25 @@
   </main>
 
   <p id="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+  <dialog id="feedback-dialog" aria-labelledby="feedback-title">
+    <form id="feedback-form">
+      <h2 id="feedback-title">تجربهٔ اتصال شما</h2>
+      <p id="feedback-context" class="endpoint"></p>
+      <label for="feedback-outcome">عملکرد همین پروکسی در تلگرام چطور بود؟</label>
+      <select id="feedback-outcome" required>
+        <option value="">یک مورد انتخاب کنید</option>
+        <option value="ok">اتصال خوب بود</option>
+        <option value="slow">متصل شد ولی کند بود</option>
+        <option value="media_slow">پیام خوب بود، مدیا کند بود</option>
+        <option value="drops">مکرر قطع شد</option>
+        <option value="failed">متصل نشد</option>
+        <option value="unsure">مطمئن نیستم</option>
+      </select>
+      <p id="feedback-info" role="status" class="control-feedback"></p>
+      <button id="feedback-save" type="submit" class="button primary">ثبت روی دستگاه</button>
+      <button id="feedback-cancel" type="button" class="button quiet">بستن</button>
+    </form>
+  </dialog>
   <dialog id="copy-dialog" aria-labelledby="copy-title">
     <form method="dialog"><h2 id="copy-title">کپی دستی</h2><p>کپی خودکار انجام نشد. متن زیر را انتخاب و کپی کنید.</p><label for="copy-text">متن برای کپی</label><textarea id="copy-text" readonly rows="7" dir="auto"></textarea><button class="button" type="submit">بستن</button></form>
   </dialog>

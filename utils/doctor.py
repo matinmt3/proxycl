@@ -96,6 +96,7 @@ def collect_diagnostics(config) -> dict:
                 for name, count in failures.items()
                 if name in FAILURES and type(count) is int and 0 <= count <= 100_000_000
             }
+        item["tips"] = advice(summary)
         observations.append(item)
     try:
         free_mib = shutil.disk_usage(folder).free // (1024 * 1024)
@@ -128,3 +129,36 @@ def write_diagnostics(path: Path, report: dict):
     Exporter(OutputConfig(folder=str(path.parent)))._write(
         path.name, json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     )
+
+
+def advice(summary):
+    """Fixed strings only. Never copy errors, hostnames or other raw input to the report."""
+    if not isinstance(summary, dict) or not summary:
+        return []
+    hints = []
+    reason = summary.get("stop_reason")
+    if reason in ("data_budget", "feed_data_budget"):
+        hints.append("سقف داده تمام شد. تعداد کمتری انتخاب کنید یا بودجهٔ داده را تغییر دهید.")
+    if reason == "budget":
+        hints.append("زمان کافی نبود. برای ادامه گزینهٔ ۷ را بزنید یا تعداد کمتری انتخاب کنید.")
+    if reason == "user":
+        hints.append("آزمون متوقف شد. نتایج موقت را با گزینهٔ ۷ تکمیل کنید.")
+    if summary.get("selected") == 0 and not reason:
+        hints.append("نامزدی پیدا نشد. دسترسی اینترنت، فعال بودن منابع و قالب لینک‌ها را بررسی کنید.")
+    failures = summary.get("failure_counts")
+    if not isinstance(failures, dict):
+        return hints
+    messages = {
+        "dns_error": "نام سرور پیدا نشد. اینترنت و تنظیمات DNS را بررسی کنید.",
+        "tls_error": "اعتبار ارتباط TLS تأیید نشد. تاریخ گوشی و دامنهٔ سرور را بررسی کنید.",
+        "tcp_timeout": "اتصال به‌موقع برقرار نشد. روی شبکهٔ دیگر دوباره بسنجید.",
+        "tcp_refused": "سرور اتصال را نپذیرفت. پورت و فعال بودن پروکسی را بررسی کنید.",
+        "handshake_timeout": "پاسخ پروتکل دیر رسید. با نامزدهای کمتری دوباره تلاش کنید.",
+        "handshake_invalid": "پاسخ معتبر تلگرام دریافت نشد. لینک و نوع پروکسی را بررسی کنید.",
+        "secret_invalid": "کلید لینک معتبر نیست. لینک را کامل و دوباره وارد کنید.",
+        "unsupported_transport": "این روش اتصال پشتیبانی نمی‌شود. نوع پروکسی را بررسی کنید.",
+        "client_incompatible": "نسخهٔ تلگرام را با نوع پروکسی تطبیق دهید.",
+    }
+    counts = {k: v for k, v in failures.items() if k in messages and type(v) is int and 0 < v <= 100_000_000}
+    hints.extend(messages[key] for key in sorted(counts, key=counts.get, reverse=True)[:3])
+    return hints

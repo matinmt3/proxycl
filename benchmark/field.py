@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import random
 import re
 import sqlite3
@@ -22,12 +23,17 @@ from utils.scan_state import deserialize_proxy
 
 BUILD_PATTERN = re.compile(r"(?:[a-f0-9]{40}|[0-9]+(?:[.][0-9]+){2}(?:[-+][a-zA-Z0-9.]{1,24})?)")
 MODES = ("mtproto", "telegram", "webproxy")
-WINDOWS = {0: (0, 180), 5: (240, 360), 30: (1680, 1920)}
+WINDOWS = {0: (0, 180), 5: (240, 360), 30: (1680, 1920), 120: (6900, 7500)}
+REQUIRED_WINDOWS = (0, 5, 30)
+MIN_PAIRS = 18
+MIN_DAYS = 3
 ARMS = ("baseline", "candidate")
 CASES = (
     "fresh-install",
     "upgrade-from-3.4",
     "upgrade-from-rc3",
+    "upgrade-from-beta3",
+    "clipboard-paste",
     "rollback-preserves-data",
     "offline-recovery",
     "dashboard-touch-320",
@@ -47,6 +53,8 @@ CASES = (
     "media-cancel-budget",
     "media-reconnect-route",
     "media-logout",
+    "media-proxy-only",
+    "public-install",
     "novice-first-connection",
 )
 OUTCOMES = ("fresh-message", "failed", "cancelled", "network-outage", "unconfirmed")
@@ -58,6 +66,9 @@ CREATE TABLE IF NOT EXISTS contexts (
 CREATE TABLE IF NOT EXISTS cases (
  context TEXT NOT NULL REFERENCES contexts, scenario TEXT NOT NULL, status TEXT NOT NULL,
  artifact_sha TEXT NOT NULL, observed REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS novices (
+ participant TEXT PRIMARY KEY, context TEXT NOT NULL REFERENCES contexts,
+ status TEXT NOT NULL, artifact_sha TEXT NOT NULL UNIQUE, observed REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS pairs (
  id TEXT PRIMARY KEY, context TEXT NOT NULL REFERENCES contexts, sealed REAL NOT NULL,
  payload TEXT NOT NULL, checksum TEXT NOT NULL);
@@ -125,19 +136,48 @@ def context_data(db, key):
     row = db.execute("SELECT metadata FROM contexts WHERE id=?", (key,)).fetchone()
     if not row:
         raise ValueError("Unknown context")
+    if digest(row[0])[:16] != key:
+        raise ValueError("Changed field context")
     return json.loads(row[0])
+
+
+def _evidence_hash(artifact):
+    with Path(artifact).open("rb") as evidence:
+        if not evidence.read(1):
+            raise ValueError("Evidence file is empty")
+        evidence.seek(0)
+        return hashlib.file_digest(evidence, "sha256").hexdigest()
 
 
 def record_case(db, context, scenario, status, artifact):
     context_data(db, context)
     if scenario not in CASES or status not in ("pass", "fail", "skipped"):
         raise ValueError("Invalid case or outcome")
-    with Path(artifact).open("rb") as evidence:
-        fingerprint = hashlib.file_digest(evidence, "sha256").hexdigest()
+    fingerprint = _evidence_hash(artifact)
     with db:
         db.execute(
             "INSERT INTO cases VALUES (?,?,?,?,?)", (context, scenario, status, fingerprint, time.time())
         )
+
+
+def record_novice(db, context, participant, status, artifact):
+    """One first-use trial per anonymous study alias, including unsuccessful attempts."""
+    context_data(db, context)
+    if not re.fullmatch(r"u[0-9]{2,4}", participant) or status not in ("pass", "fail"):
+        raise ValueError("Use a participant alias such as u01 and pass or fail")
+    fingerprint, now = _evidence_hash(artifact), time.time()
+    try:
+        with db:
+            db.execute(
+                "INSERT INTO novices VALUES (?,?,?,?,?)",
+                (digest(participant), context, status, fingerprint, now),
+            )
+            db.execute(
+                "INSERT INTO cases VALUES (?,?,?,?,?)",
+                (context, "novice-first-connection", status, fingerprint, now),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("Participant or artifact already recorded") from exc
 
 
 def matrix(db, key=None):
@@ -145,7 +185,7 @@ def matrix(db, key=None):
         context_data(db, key)
     contexts = [r[0] for r in db.execute("SELECT id FROM contexts ORDER BY id")]
     data = []
-    for ident in ([key] if key else contexts):
+    for ident in [key] if key else contexts:
         metadata = context_data(db, ident)
         metadata.pop("profile_hash")
         events = db.execute(
@@ -153,7 +193,10 @@ def matrix(db, key=None):
         ).fetchall()
         status = dict.fromkeys(CASES, "pending")
         for name, outcome, _, _ in events:
-            status[name] = outcome
+            # A skipped retry is visible in the evidence list, but does not
+            # resolve an earlier failure or replace an actual observation.
+            if outcome != "skipped" or status.get(name) == "pending":
+                status[name] = outcome
         data.append(
             dict(
                 id=ident,
@@ -473,7 +516,7 @@ def paired_summary(days):
     }
     if values:
         info["difference_percentage_points"] = 100 * sum(values) / len(values)
-    if len(days) >= 3 and len(values) >= 18:
+    if len(days) >= MIN_DAYS and len(values) >= MIN_PAIRS:
         groups = list(days.values())
         rng = random.Random(541)
         means = []
@@ -485,26 +528,55 @@ def paired_summary(days):
     return info
 
 
+def _observations(db, key, record):
+    """Reject inconsistent timestamps or outcomes instead of counting corrupt rows."""
+    endpoints = {e for arm in record["arms"].values() for e in arm["top"]}
+    for minutes, endpoint, started, outcome, elapsed in db.execute(
+        "SELECT minutes,endpoint,started,outcome,elapsed FROM attempts WHERE pair=? "
+        "ORDER BY minutes,started,endpoint",
+        (key,),
+    ):
+        if minutes not in WINDOWS or endpoint not in endpoints:
+            raise ValueError("Inconsistent observation")
+        lo, hi = WINDOWS[minutes]
+        if (
+            not lo <= started - record["sealed"] <= hi
+            or (outcome is None) != (elapsed is None)
+            or (outcome is not None and outcome not in (*OUTCOMES, "late-message"))
+            or (elapsed is not None and (not math.isfinite(elapsed) or elapsed < 0))
+            or (outcome == "fresh-message" and elapsed > 30)
+        ):
+            raise ValueError("Inconsistent observation")
+        yield minutes, endpoint, started, outcome, elapsed
+
+
 def report(db):
     groups = defaultdict(list)
     for (key,) in db.execute("SELECT id FROM pairs ORDER BY sealed,id"):
         record = pair_data(db, key)
         versions = tuple((record["arms"][a]["operator_build"], record["arms"][a]["policy"]) for a in ARMS)
         group = (record["context"], record["mode"], versions)
-        measures = db.execute("SELECT minutes,endpoint,outcome FROM attempts WHERE pair=?", (key,)).fetchall()
+        measures = [(m, e, outcome) for m, e, _, outcome, _ in _observations(db, key, record)]
         groups[group].append((record, measures))
     results = []
     for (context, mode, versions), pairs in groups.items():
         metadata = context_data(db, context)
         metadata.pop("profile_hash")
         windows = {}
+        complete = Counter()
+        resolved_days = {}
         for minutes in WINDOWS:
             metrics = {a: {n: Counter() for n in (1, 3, 10)} for a in ARMS}
+            slots = {a: Counter() for a in ARMS}
             days = defaultdict(list)
-            for record, measures in pairs:
+            for index, (record, measures) in enumerate(pairs):
                 observed = {endpoint: outcome for m, endpoint, outcome in measures if m == minutes}
                 first = []
                 for arm in ARMS:
+                    sealed = record["arms"][arm]
+                    for i, endpoint in enumerate(sealed["top"]):
+                        slot = unavailable_outcome(sealed, i) or observed.get(endpoint) or "missing"
+                        slots[arm][slot] += 1
                     for depth, counts in metrics[arm].items():
                         outcome = top_outcome(record["arms"][arm], observed, depth)
                         counts[outcome] += 1
@@ -513,12 +585,17 @@ def report(db):
                 if all(o == "fresh-message" or o in KNOWN_FAILURES for o in first):
                     day = datetime.fromtimestamp(record["sealed"], timezone.utc).date().isoformat()
                     days[day].append(int(first[1] == "fresh-message") - int(first[0] == "fresh-message"))
+                    if minutes in REQUIRED_WINDOWS:
+                        complete[index] += 1
+                        resolved_days[index] = day
             windows[minutes] = {
                 "arms": {
                     a: {n: summarize(c) for n, c in by_depth.items()} for a, by_depth in metrics.items()
                 },
                 "paired_top1": paired_summary(days),
+                "top10_slots": {arm: dict(counts) for arm, counts in slots.items()},
             }
+        paired_days = [resolved_days[i] for i, count in complete.items() if count == len(REQUIRED_WINDOWS)]
         timing = {}
         for arm in ARMS:
             scans = [r["arms"][arm]["scan_seconds"] for r, _ in pairs]
@@ -540,6 +617,10 @@ def report(db):
                 "mode": mode,
                 "build_and_policy": dict(zip(ARMS, versions)),
                 "pairs": len(pairs),
+                "paired_top1_all_required": {
+                    "resolved_pairs": len(paired_days),
+                    "independent_days": len(set(paired_days)),
+                },
                 "windows": windows,
             }
         )
@@ -563,11 +644,7 @@ def audit(db):
                 if endpoint not in aliases:
                     aliases[endpoint] = f"p{len(aliases) + 1:02d}"
         observations = []
-        for minutes, endpoint, started, outcome, elapsed in db.execute(
-            "SELECT minutes,endpoint,started,outcome,elapsed FROM attempts WHERE pair=? "
-            "ORDER BY minutes,started,endpoint",
-            (key,),
-        ):
+        for minutes, endpoint, started, outcome, elapsed in _observations(db, key, record):
             observations.append(
                 {
                     "minutes": minutes,
@@ -618,29 +695,40 @@ def cli(argv=None):
     case.add_argument("scenario", choices=CASES)
     case.add_argument("status", choices=("pass", "fail", "skipped"))
     case.add_argument("artifact", type=Path)
+    novice = sub.add_parser("novice", help="Record one observed first use per alias and evidence file")
+    novice.add_argument("context")
+    novice.add_argument("participant", help="Study alias only, e.g. u01")
+    novice.add_argument("status", choices=("pass", "fail"))
+    novice.add_argument("artifact", type=Path)
     pair = sub.add_parser("seal")
     pair.add_argument("context")
     for a in ARMS:
         pair.add_argument(a, type=Path)
         pair.add_argument("--" + a + "-build", required=True)
-    for action in ("begin", "finish"):
+    for action in ("begin", "finish", "guide"):
         trial = sub.add_parser(action)
         trial.add_argument("pair")
         trial.add_argument("arm", choices=ARMS)
         trial.add_argument("rank", type=int, choices=range(1, 11))
         trial.add_argument("minutes", type=int, choices=WINDOWS)
-        if action == "begin":
+        if action in ("begin", "guide"):
             trial.add_argument(
                 "--open-snapshot",
                 type=Path,
                 dest="snapshot_path",
                 help="Open this sealed rank locally using termux-open-url",
             )
+            if action == "guide":
+                trial.add_argument("--wait", action="store_true", help="Count down to this window in Persian")
         else:
             trial.add_argument("outcome", choices=OUTCOMES)
             trial.add_argument("--same-proxy", action="store_true")
     sub.add_parser("audit", help="Export shareable paired ranks and independent app observations")
     sub.add_parser("report")
+    ready = sub.add_parser(
+        "readiness", help="Check release evidence for one candidate build, without promoting"
+    )
+    ready.add_argument("--build", help="Defaults to the running version")
     args = vars(parser.parse_args(argv))
     path, action = args.pop("db"), args.pop("action")
     try:
@@ -649,6 +737,9 @@ def cli(argv=None):
                 result = {"context": register(db, **args)}
             elif action == "case":
                 record_case(db, **args)
+                result = {"recorded": True}
+            elif action == "novice":
+                record_novice(db, **args)
                 result = {"recorded": True}
             elif action == "matrix":
                 result = matrix(db, args["context"])
@@ -660,6 +751,14 @@ def cli(argv=None):
                 result = begin(db, **args)
             elif action == "finish":
                 result = finish(db, **args)
+            elif action == "guide":
+                from benchmark.field_guide import guide
+
+                result = guide(db, **args)
+            elif action == "readiness":
+                from benchmark.field_readiness import readiness
+
+                result = readiness(db, **args)
             elif action == "audit":
                 result = audit(db)
             else:
@@ -675,6 +774,12 @@ def cli(argv=None):
 
 
 PUBLIC_ERRORS = {
+    "Inconsistent observation",
+    "Changed field context",
+    "Evidence file is empty",
+    "Use a participant alias such as u01 and pass or fail",
+    "Participant or artifact already recorded",
+    "Use a release version or a full Git commit",
     "Unknown context",
     "Pair must use the same mode",
     "Snapshot and selected network context differ",

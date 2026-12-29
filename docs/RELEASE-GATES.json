@@ -1,23 +1,37 @@
 {
-  "schema_version": 1,
-  "version": "4.0.0-rc.3",
+  "schema_version": 2,
+  "version": "5.0.0-beta.4",
   "channel": "prerelease",
   "stable_eligible": false,
+  "automatic_promotion": false,
   "default_ranking_policy": "v1",
   "new_ranking_policy": "v2-experimental",
   "web_status": "experimental",
   "media_status": "experimental_cdn_unsupported",
+  "field_thresholds": {
+    "resolved_pairs_per_stratum": 18,
+    "utc_days_per_stratum": 3,
+    "required_windows_minutes": [0, 5, 30],
+    "optional_window_minutes": 120,
+    "distinct_networks": 2,
+    "candidate_observed_success_targets": { "1": 0.90, "3": 0.95 },
+    "novice_trials": 10
+  },
+  "scope": "Source checklist only. Review the exact archive validation report and local field readiness separately.",
   "gates": {
-    "automated_source_suite": "passed",
-    "controlled_certified_web_relay": "passed_rc2",
-    "browser_synthetic_workflows": "passed_rc2",
-    "android_emulator_termux": "passed_api34_x86_64",
-    "android_emulator_browser_ui": "blocked_by_automation_review",
+    "automated_source_suite": "see_release_validation",
+    "controlled_certified_web_relay": "see_release_validation",
+    "browser_synthetic_workflows": "see_release_validation",
+    "android_emulator_termux": "see_release_validation",
+    "android_emulator_browser_ui": "see_release_validation",
     "physical_android_termux": "pending",
     "real_account_media_and_migration": "pending",
     "real_web_telegram_client": "pending",
     "paired_18_trials_three_days_two_networks": "pending",
     "production_install_from_public_asset": "pending_physical_termux",
-    "android_emulator_screen_off_force_stop_resume": "passed_limited_emulator_scope"
+    "android_emulator_screen_off_force_stop_resume": "see_release_validation",
+    "independent_physical_evaluation_per_network": "pending",
+    "ten_novice_first_connections": "pending",
+    "independent_review": "pending"
   }
 }

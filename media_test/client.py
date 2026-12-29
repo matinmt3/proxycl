@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from media_test.models import CdnUnsupported, FileUnavailable
 from media_test.transport import connection_factory, require_telethon
+from version import __version__
 
 
 @dataclass(repr=False)
@@ -138,7 +139,7 @@ def make_client(proxy, budget, credentials: Credentials, snapshot: AuthSnapshot 
         base_logger=logger,
         device_model="REVMAMAD optional media test",
         system_version="local ephemeral session",
-        app_version="4.0 experimental",
+        app_version=__version__,
     )
 
 

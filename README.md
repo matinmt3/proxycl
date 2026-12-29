@@ -1,6 +1,32 @@
-# REVMAMAD 5.0.0-beta.3
+# REVMAMAD 5.0.0-beta.4
 
-این بسته بتای سوم برای آزمون محلی ویندوز است. بررسی محدودیت مصرف در اسکن سریع با HTTPX 0.29 و تشخیص میان‌برهای ویندوز اصلاح شده‌اند. برای اجرای همین ساخت از ZIP ویندوز یا Termux استفاده کنید. نصب آنلاین ویندوز در حال حاضر [بتای اول منتشرشده](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.1) را می‌گیرد.
+این نسخه آزمایشی است. برای نصب همین ساخت از ZIP و راهنمای زیر استفاده کنید. دستورهای کوتاه [صفحهٔ اصلی](https://github.com/matinmt3/proxycl#readme) نسخهٔ عمومی معرفی‌شده در آن صفحه را نصب می‌کنند. با `python main.py --version` شمارهٔ نسخه را ببینید.
+
+## مسیر سریع
+
+۱. از گزینهٔ `8` شبکه را مشخص کنید. اتصال به اپراتور را خود برنامه تشخیص نمی‌دهد. برای ذخیرهٔ این انتخاب گزینهٔ `17` را بزنید.
+
+۲. با `J` ابتدا حداکثر سه پیشنهاد تازهٔ MTProto روی همین شبکه دوباره آزمایش می‌شوند. اگر نتیجه‌ای نبود، برنامه در زمان و دادهٔ باقی‌مانده، چند منبع از ناشران متفاوت و حداکثر ۱۲ نامزد را امتحان می‌کند. سقف پیش‌فرض سه دقیقه و ۸ MiB است. توقف دستی، نتیجهٔ ناقص یا پایان بودجه باعث شروع جست‌وجوی دوم نمی‌شود. این جست‌وجو جای اسکن کامل و صف ذخیره‌شده را نمی‌گیرد.
+
+۳. پس از نمایش نتایج، کلید Enter شما را از منوی کپی به انتخاب لینک می‌برد. با ۱، ۲ یا ۳ لینک همان رتبه را باز کنید. فعال‌کردن پروکسی در تلگرام با خودتان است. ثبت بازخورد اختیاری است. از منوی `M` با `F` برای نتیجهٔ ذخیره‌شده بازخورد بدهید و با `X` گزارش هفت و سی روز اخیر را ببینید.
+
+۴. برای مقایسهٔ قابل تکرار از `19` استفاده کنید. نتیجهٔ پیام، برآورد ویدئو و سرعت دانلود کاربردهای متفاوت دارند. حالت ویدئو به دو نمونهٔ معتبر دانلود با حجم و هش برابر نیاز دارد و پخش واقعی ویدئو را آزمایش نمی‌کند. حالت پایداری از سابقهٔ بازآزمایی‌های مستقل برای اولویت‌بندی استفاده می‌کند. نمایش «تکرارشده» نیازمند دست‌کم سه موفقیت در بازه‌ای حداقل سی‌دقیقه‌ای است و به معنای اتصال پیوسته نیست. خبر موفقیت تلگرام فقط با مشاهدهٔ کاربر تأیید می‌شود.
+
+```bash
+python main.py connect --network wifi --open
+python main.py connect --network wifi --goal lite
+python main.py compare --network wifi --goal stability
+python main.py insights --network wifi
+python main.py monitor --network wifi --interval 15 --rounds 3 --data-mib 8 --alert
+```
+
+هدف‌های قابل انتخاب `message`، `download`، `video`، `balanced`، `stability` و `lite` هستند. حالت کم‌مصرف حداکثر ۱ MiB و یک پیشنهاد دارد. سوابق شبکه و بازخورد می‌توانند اولویت بازآزمایی را تغییر دهند. امتیاز رسمی همچنان با سیاست `v1` و شواهد تازه محاسبه می‌شود.
+
+**پایش دوره‌ای** با `W` از سه گزینهٔ برتر اسکن ذخیره‌شدهٔ MTProto شروع می‌شود. در ترمینال باز، میان دورها ۵، ۱۵، ۳۰ یا ۶۰ دقیقه فاصله می‌گذارد. برای کل دوره سقف ۸ MiB یا مقدار کمتر تنظیم‌شده اعمال می‌شود. زمان مجاز هر دور حداکثر سه دقیقه است. با Ctrl+C متوقف می‌شود. زنگ ترمینال اختیاری است و به تنظیمات دستگاه بستگی دارد. اگر اسکن تازه‌ای جای نتایج اولیه ذخیره شود، پایش متوقف می‌شود. پایش شبکه و پروکسی را خودکار عوض نمی‌کند.
+
+**حریم خصوصی** بازخورد در پوشهٔ خروجی همان شبکه و نوع آزمون ثبت می‌شود. فایل `experience-v1.json` فقط زمان، شناسهٔ هش‌شده و نوع مشاهده را دارد. تا ۳۰۰۰ رکورد نگه داشته می‌شود. داده‌های قدیمی‌تر از سی روز در گزارش نادیده گرفته می‌شوند و با ثبت بعدی حذف می‌شوند. فایل‌های خروجی را عمومی نکنید. دادهٔ آزمون واقعی انتشار با فرمان `field` جداگانه ثبت می‌شود. برای هر شبکه هم شناسه و هم نام پروفایل متفاوت انتخاب کنید.
+
+**سایر گزینه‌ها**
 
 - با `S` حداکثر ۳۰ مورد MTProto را در ۲ دقیقه و با سقف ۸ MiB امتحان کنید. سقف کوچک‌تر کاربر حفظ می‌شود. `L` نتایج ذخیره‌شده را بدون تست تازه نشان می‌دهد. `M` سایر گزینه‌ها را باز می‌کند و شماره‌های قبلی هم کار می‌کنند.
 - با `7` صف متوقف‌شده را ادامه دهید. برای آزمون مجدد همان فهرست از گزینهٔ `10` استفاده کنید. شکست بازآزمایی سریع لینک قبلی را کنار می‌گذارد. برای سنجش دوباره از گزینهٔ `10` یا یک اسکن تازه استفاده کنید.
@@ -8,6 +34,8 @@
 - تنظیمات ذخیره‌شدهٔ آلفا با فهرست‌های پیش‌فرض دست‌نخورده، منابع جدید را هنگام اجرا می‌خوانند. فهرست سفارشی و فایل دستی حفظ می‌شوند. اگر فهرست را تغییر داده‌اید، تغییرات [منابع](docs/SOURCES.md) را بررسی کنید.
 
 ## کپی فهرست برای تلگرام
+
+`P` پیش‌نمایش، `T` تنظیم قالب و `R` بازآزمایی حداکثر سه مورد از فهرست ذخیره‌شده را باز می‌کند. بعد از بازآزمایی دوباره تأیید کنید. سقف ۳، ۵ یا ۱۰ لینک، عنوان، برچسب، نام کانال، تاریخ شمسی، تأخیر، نوع پروکسی و حذف موارد تکراری نسبت به کپی قبلی قابل تنظیم‌اند. فرمت ترمینال و مرورگر مستقل است. تاریخچهٔ حذف تکراری در مرورگر به همان زبانه محدود است.
 
 ۱. پیش از اسکن، از گزینهٔ `8` نام شبکه را انتخاب کنید. برای درج «همراه اول» بنویسید `mci`، برای «ایرانسل» `irancell` و برای «رایتل» `rightel`. گزینهٔ `17` انتخاب را ذخیره می‌کند. نام شبکه به انتخاب شما وابسته است و در حالت `default` عبارت «نامشخص» درج می‌شود.
 
@@ -22,9 +50,9 @@
 در پوشهٔ بسته، کنار `install.ps1` و ZIP و `SHA256SUMS.txt`، این فرمان‌ها را در PowerShell اجرا کنید. فایل‌ها را فقط از مبدأ مورد اعتماد بگیرید. مقدار هش را با گزارش ساخت مقایسه کنید.
 
 ```powershell
-$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.3.zip'
+$zip = Join-Path $PWD 'REVMAMAD-v5.0.0-beta.4.zip'
 $hash = ((Get-Content .\SHA256SUMS.txt -First 1) -split '\s+')[0]
-& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta3-win')
+& .\install.ps1 -ArchivePath $zip -ArchiveSHA256 $hash -InstallDir (Join-Path $HOME 'Revmamad-v5-beta4-win')
 ```
 
 پس از نصب، `Run-REVMAMAD.cmd` را در پوشهٔ نصب اجرا کنید. راه‌اندازی دوباره به GitHub وابسته نیست. اجرای `.\Run-REVMAMAD.cmd update --check` فایل‌های نصب را بررسی می‌کند. برای بررسی بستهٔ بعدی، `--file $zip --sha256 $hash` را هم اضافه کنید. برای نصب، `--check` را بردارید. پس از ارتقای موفق، `.\Run-REVMAMAD.cmd update --rollback` ساخت قبلی را برمی‌گرداند. برای ترمیم فایل حذف‌شده همان بسته را با همان مسیر نصب دوباره اجرا کنید. تغییر وابستگی‌ها نیاز به نصب در پوشهٔ جداگانه دارد.
@@ -54,27 +82,13 @@ python main.py field --help
 
 Test Telegram server identity, encrypted ping replies and independent reconnects through MTProto proxies. The default scan screens candidates, runs strict sessions, then retests up to twenty finalists for longer before recommending up to ten. Support Telegram WEB relays over certified HTTPS/WSS as an independent fourth mode. Export direct `tg://` links and Telegram HTTPS shares; test HTTP/SOCKS internet proxies separately. Adaptive workers, optional time budgets and local dashboard controls make long scans easier to manage. Stop with Ctrl+C, retain provisional evidence and resume a recent matching scan. Network profiles keep results and history separate.
 
-## نصب آنلاین شاخهٔ عمومی روی Termux
+## نصب آنلاین نسخهٔ دارای انتشار عمومی
 
-این دستور را در Termux کپی کنید. نصب‌کننده فایل‌های نسخهٔ آزمایشی ۵ را از GitHub می‌گیرد، در پوشهٔ `Revmamad-v5-beta` نصب می‌کند و منو را باز می‌کند.
-
-```bash
-REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/codex/telegram-v5/install.sh)
-```
-
-اگر Termux فرمان `curl` را پیدا نکرد، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-beta && python launcher.py` را بزنید.
-
-## نصب آنلاین بتای اول در ویندوز
-
-در پوشهٔ همین بسته، اجرای فرمان زیر در PowerShell نسخهٔ عمومی `5.0.0-beta.1` را از GitHub دریافت و هش آن را بررسی می‌کند. مسیر نصب پیش‌فرض `Revmamad-v5-beta-win` زیر پوشهٔ کاربر است. برای بتای سوم از دستور نصب ZIP در ابتدای این صفحه استفاده کنید. در صورت نبود پایتون ۳٫۱۲ یا جدیدتر، نصب‌کننده از WinGet برای نصب پایتون استفاده می‌کند.
-
-```powershell
-& .\install.ps1
-```
+پس از انتشار همین برچسب، اجرای مستقیم `install.ps1` در ویندوز فقط فایل همین نسخه و SHA-256 ثبت‌شده در گیت‌هاب را درخواست می‌کند. پیش از انتشار یا در حالت آفلاین، مسیر ZIP و هش تأییدشدهٔ آن را مانند مثال بالا بدهید. اجرای نصب‌کننده بدون مشخص‌کردن مسیر و هش به نسخه‌های پیشین برنمی‌گردد. شاخه و پوشهٔ پیش‌فرض نصب‌کنندهٔ ترموکس هم به بتای چهارم اختصاص دارد. در ترموکس پیش از انتشار شاخه، نصب از ZIP را انتخاب کنید.
 
 ## نصب بستهٔ ZIP روی Termux
 
-فایل `REVMAMAD-v5.0.0-beta.3.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
+فایل `REVMAMAD-v5.0.0-beta.4.zip` را به پوشهٔ Download گوشی منتقل کنید. اگر Termux هنوز به دانلودها دسترسی ندارد، یک‌بار `termux-setup-storage` را اجرا کنید و مجوز را روی گوشی بدهید. دستورات زیر آرشیو را در یک پوشهٔ تازه و جدا از نصب قبلی باز می‌کنند.
 
 ```bash
 (
@@ -82,8 +96,8 @@ REVMAMAD_BRANCH=codex/telegram-v5 REVMAMAD_DIR="$HOME/Revmamad-v5-beta" bash <(c
   pkg install -y python python-pip libexpat git clang make pkg-config termux-exec
   python -I -c 'import pyexpat'
   cd "$(mktemp -d "$HOME/revmamad-v5.XXXXXX")"
-  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.3.zip" .
-  cd Revmamad-v5.0.0-beta.3
+  python -m zipfile -e "$HOME/storage/downloads/REVMAMAD-v5.0.0-beta.4.zip" .
+  cd Revmamad-v5.0.0-beta.4
   sha256sum -c --quiet MANIFEST.sha256
   python -m pip install -r requirements-lite.txt
   python main.py selftest

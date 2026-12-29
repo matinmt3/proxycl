@@ -1,7 +1,7 @@
 # REVMAMAD 5 ZIP installer for Windows PowerShell and PowerShell 7.
 [CmdletBinding()]
 param(
-    [string]$InstallDir = (Join-Path $HOME 'Revmamad-v5-beta-win'),
+    [string]$InstallDir = (Join-Path $HOME 'Revmamad-v5-beta4-win'),
     [string]$ArchivePath,
     [string]$ArchiveSHA256,
     [switch]$NoLaunch
@@ -9,11 +9,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-# The default download is the published beta. Local builds require their own pinned ZIP.
-$version = '5.0.0-beta.1'
+# Direct runs request only this release. The wrapper supplies its own pinned ZIP and SHA.
+$version = '5.0.0-beta.4'
 $archiveName = "REVMAMAD-v$version.zip"
-$archiveHash = '904d30b846605cbe6e94ce918c927743edecd1dd660756bebf182df80e06e921'
 $archiveUrl = "https://github.com/matinmt3/proxycl/releases/download/v$version/$archiveName"
+$archiveHash = $null
+
+function Get-ReleaseDigest {
+    $metadata = Invoke-RestMethod -Uri "https://api.github.com/repos/matinmt3/proxycl/releases/tags/v$version" -TimeoutSec 30
+    $assets = @($metadata.assets | Where-Object { $_.name -ceq $archiveName -and $_.browser_download_url -ceq $archiveUrl -and $_.state -eq 'uploaded' })
+    if ($metadata.draft -ne $false -or $metadata.tag_name -cne "v$version" -or $assets.Count -ne 1 -or
+        $assets[0].digest -cnotmatch '^sha256:([a-f0-9]{64})$') {
+        throw 'Missing or invalid matching release. Use -ArchivePath and -ArchiveSHA256 for a verified local ZIP.'
+    }
+    return $Matches[1]
+}
 
 # A local archive is accepted only with an explicit, independently trusted digest.
 if ($PSBoundParameters.ContainsKey('ArchivePath') -or $PSBoundParameters.ContainsKey('ArchiveSHA256')) {
@@ -91,7 +101,14 @@ try {
             throw "This folder already exists: $target. Rerun with -InstallDir to choose a different folder."
         }
         $previous = (Get-Content -LiteralPath $marker -Raw).Trim()
-        if ($previous -notmatch '^[0-9a-f]{64}$' -or ($previous -ne $archiveHash -and !$ArchivePath)) {
+        if (!$ArchivePath) {
+            $build = Join-Path $target 'BUILD.json'
+            if ([IO.File]::Exists($build) -and (Get-Content -LiteralPath $build -Raw | ConvertFrom-Json).version -cne $version) {
+                throw 'Different release installed. Use a verified ZIP to change versions.'
+            }
+            $archiveHash = $previous
+        }
+        if ($previous -notmatch '^[0-9a-f]{64}$') {
             throw 'Different release installed. Use Run-REVMAMAD.cmd or supply a verified ZIP to change versions.'
         }
     }
@@ -132,6 +149,8 @@ try {
         if ($ArchivePath) {
             [IO.File]::Copy($ArchivePath, $archive)
         } else {
+            $archiveHash = Get-ReleaseDigest
+            if ($installed -and $previous -ne $archiveHash) { throw 'Installed ZIP differs. Use an explicit verified ZIP to change versions.' }
             Write-Host "Downloading REVMAMAD $version from GitHub..."
             for ($attempt = 1; $attempt -le 3; $attempt++) {
                 try {
@@ -154,6 +173,7 @@ try {
             if (!$zip.Entries.Count -or $zip.Entries.Count -gt 4096) { throw 'Invalid ZIP structure.' }
             $archiveRoot = $zip.Entries[0].FullName.Split('/')[0]
             if ($archiveRoot -cnotmatch '^Revmamad-v(\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?)$') { throw 'Invalid ZIP version.' }
+            if (!$ArchivePath -and $Matches[1] -cne $version) { throw 'Unexpected release version.' }
             $version = $Matches[1]
             $total = 0
             $members = @{}

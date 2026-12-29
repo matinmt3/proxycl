@@ -574,6 +574,11 @@ def snapshot(
     current = _saved_snapshot(output_folder, mode, max_age_seconds=max_age_seconds)
     folder = Path(output_folder)
     network = _folder_network(folder)
+    from utils.doctor import advice
+    from utils.experience import report
+
+    current["experience"] = report(folder / mode)
+    current["experience"]["tips"] = advice(current.get("summary", {}))
     current["network"] = network
     current["progress"], current["progress_state"] = _progress(folder, mode, network)
     current["history"], current["history_state"] = _history(folder, mode, network)

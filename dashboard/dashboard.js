@@ -58,8 +58,10 @@ function renderControl() {
   byId("control-start").textContent = byId("control-scope").value === "2" ? "شروع سریع" : "شروع آزمون";
   refreshCommand();
   byId("control-quick-open").disabled = !controlToken || controlBusy || active || mode === "web";
+  byId("home-quick").disabled = byId("control-quick-open").disabled;
+  byId("scan-readonly").hidden = Boolean(controlToken);
   byId("compare-choices").disabled = !controlToken || controlBusy || active || mode === "web";
-  byId("compare-choices").textContent = compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
+  byId("compare-choices").textContent = byId("choice-goal").value === "lite" ? "بررسی یک اتصال" : compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
   renderChoice();
 }
 
@@ -86,6 +88,7 @@ async function refreshControl() {
     const hadControls = Boolean(controlToken);
     if (result.enabled !== true || typeof result.token !== "string" || !/^[A-Za-z0-9_-]{40,100}$/.test(result.token)) {
       controlToken = null;
+      byId("scan-readonly").hidden = false;
       byId("scan-controls").hidden = true;
       byId("personal-library").hidden = true;
       byId("quick-panel").hidden = true;
@@ -172,6 +175,7 @@ async function sendControl(action) {
   const pending = new AbortController();
   const timeout = setTimeout(() => pending.abort(), 10000);
   renderControl();
+  if (isChoice) byId("choice-guide").textContent = "در حال بررسی اتصال‌های این شبکه…";
   controlFeedback(action === "stop" ? "درخواست توقف و ذخیره…" : "در حال ارسال درخواست آزمون…");
   try {
     const response = await fetch("/api/control", {method: "POST", credentials: "same-origin", cache: "no-store", signal: pending.signal, headers: {"Content-Type": "application/json", "X-Revmamad-Token": controlToken}, body: JSON.stringify(payload)});
@@ -263,6 +267,7 @@ function renderActivity(current) {
     : current.progress_state === "stale" ? "پیام فعالیت قدیمی است؛ ممکن است ترمینال متوقف شده باشد. زمان نتایج ذخیره‌شده تغییری نکرده است." : "روند آزمون جاری اینجا دیده می‌شود؛ نتایج پایین مربوط به زمان ثبت‌شدهٔ خودشان هستند.";
   byId("scan-progress").setAttribute("aria-valuetext", byId("progress-label").textContent + ": " + (progress ? `${progress.completed} of ${progress.total}` : "فعالیت تازه‌ای نیست"));
   const observations = Array.isArray(current.history) ? current.history.filter(row => row && typeof row === "object" && row.mode === mode && row.network === network && typeof row.server === "string").slice(0, 20) : [];
+  renderExperience(current);
   byId("history-count").textContent = observations.length ? `· ${observations.length} سرور` : "";
   byId("history-list").replaceChildren(...observations.map(row => {
     const tested = new Date(row.last_tested * 1000);
@@ -270,6 +275,58 @@ function renderActivity(current) {
     return node("li", `${String(row.server)}:${row.port} · ${date} · آخرین آزمون ${count(row.successes)} / ${count(row.attempts)} موفق · p95 ${Number.isFinite(row.p95_ms) ? Math.round(row.p95_ms) + " ms" : "نامشخص"} · ${row.qualified === true ? "در آن زمان واجد شرایط" : "تأیید نشد"} · تاریخچه ${count(row.historical_successes)} / ${count(row.historical_attempts)} در ${count(row.run_count)} اجرا`);
   }));
   if (!observations.length) byId("history-list").append(node("li", current.history_state === "corrupt" ? "تاریخچه قابل خواندن نبود؛ با آزمون تازه به‌روزرسانی می‌شود." : "برای این گروه و شبکه تاریخچه‌ای ذخیره نشده است."));
+}
+
+const feedbackLabels = [
+  ["ok", "اتصال خوب"], ["slow", "کند"], ["media_slow", "مدیای کند"],
+  ["drops", "قطع مکرر"], ["failed", "عدم اتصال"], ["unsure", "نامطمئن"],
+];
+
+function renderExperience(current) {
+  const panel = byId("experience-panel"), periods = byId("experience-periods");
+  const hours = byId("experience-hours"), tips = byId("experience-tips");
+  periods.replaceChildren();
+  hours.replaceChildren();
+  tips.replaceChildren();
+  const data = current.experience;
+  panel.hidden = !data || current.mode !== mode || current.network !== network;
+  if (panel.hidden) return;
+  const valid = value => Number.isSafeInteger(value) && value >= 0;
+  const rate = (label, successes, total) => {
+    const line = node("div", "", "ratio");
+    const bar = node("progress");
+    bar.max = total;
+    bar.value = successes;
+    bar.setAttribute("aria-label", label);
+    line.append(node("span", label), bar, node("bdi", faDigits(successes + "/" + total)));
+    return line;
+  };
+  for (const [key, label] of [["week", "۷ روز اخیر"], ["month", "۳۰ روز اخیر"]]) {
+    const group = data[key];
+    if (!group || !valid(group.reports) || !feedbackLabels.every(([id]) => valid(group[id])) ||
+        feedbackLabels.reduce((total,[id]) => total + group[id], 0) !== group.reports) continue;
+    const card = node("article", "", "period");
+    card.append(node("strong", label), node("small", faDigits(group.reports) + " بازخورد"));
+    if (valid(group.checks) && group.checks && valid(group.qualified) && group.qualified <= group.checks)
+      card.append(rate("بازآزمایی موفق", group.qualified, group.checks));
+    for (const [id, text] of feedbackLabels) {
+      if (group[id]) card.append(rate(text, group[id], group.reports));
+    }
+    if (!group.reports && !group.checks) card.append(node("p", "هنوز داده‌ای برای این دوره ندارید.", "muted"));
+    periods.append(card);
+  }
+  if (Array.isArray(data.by_hour)) {
+    for (const row of data.by_hour.slice(0,24)) {
+      if (!row || !valid(row.hour) || row.hour > 23 || !valid(row.qualified) ||
+          !valid(row.checks) || !row.checks || row.qualified > row.checks) continue;
+      hours.append(rate("ساعت " + faDigits(String(row.hour).padStart(2, "0")), row.qualified, row.checks));
+    }
+  }
+  byId("hour-breakdown").hidden = !hours.children.length;
+  if (Array.isArray(data.tips)) {
+    for (const tip of data.tips.slice(0, 6)) if (typeof tip === "string") tips.append(node("li", tip));
+  }
+  tips.hidden = !tips.children.length;
 }
 
 function status(text, error = false) {
@@ -415,15 +472,43 @@ const operators = new Map([
   ["wifi", "وای‌فای"], ["mobile", "اینترنت همراه"], ["default", "نامشخص"],
 ]);
 
-function telegramPost(current, rows) {
-  if (mode === "web" || current?.state !== "ready" || current.mode !== mode ||
+// Keep only the previous successful copy's opaque identities in this tab.
+// No links, report contents or clipboard data are persisted in browser storage.
+const previousCopies = new Map();
+const shareScope = () => (mode === "webproxy" ? mode : "mtproto") + "/" + network;
+function postOptions() {
+  const title = byId("share-heading").value.trim() || "پروکسی‌های تست‌شده تلگرام";
+  const item = byId("share-item").value.trim() || "پروکسی شماره {n}";
+  const channel = byId("share-no-channel").checked ? "" : byId("share-channel").value.trim() || "@SymexVPN";
+  const plain = text => [...text].length <= 80 && /^[\p{L}\p{M}\p{N}\p{S} ،!؟٬:|+()‌️-]+$/u.test(text);
+  if (!plain(title)) return {error:"عنوان را کوتاه و در یک خط، بدون لینک بنویسید."};
+  if (item.split("{n}").length !== 2 || !plain(item.replace("{n}", "10")))
+    return {error:"در نام هر مورد یک بار {n} بگذارید و از لینک استفاده نکنید."};
+  if (channel && !/^@?[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$/.test(channel))
+    return {error:"شناسهٔ کانال را مانند @SymexVPN بنویسید یا امضا را غیرفعال کنید."};
+  const limit = Number(byId("share-limit").value);
+  return {
+    title, item, channel:channel && "@" + channel.replace(/^@/, ""),
+    limit:[3,5,10].includes(limit) ? limit : 10, date:byId("share-date").checked,
+    latency:byId("share-latency").checked, type:byId("share-type").checked,
+    skip:byId("share-unique").checked && previousCopies.get(shareScope()),
+  };
+}
+
+function completeEvidence(current) {
+  const summary = current.summary;
+  return current.rows.every(strictQualified) && [summary.strict_verified, summary.transport_reachable, summary.tested].every(Number.isInteger) && current.rows.length <= summary.strict_verified && summary.strict_verified <= summary.transport_reachable && summary.transport_reachable <= summary.tested && summary.verified === summary.strict_verified;
+}
+
+function telegramPost(current, rows, options = postOptions()) {
+  if (options.error || mode === "web" || current?.state !== "ready" || current.mode !== mode ||
       current.network !== network || (current.summary.network ?? network) !== network) return null;
   const summary = current.summary;
-  if (summary.verification_profile !== "telegram_session" || summary.provisional || summary.interrupted) return null;
-  const links = new Set();
+  if (summary.verification_profile !== "telegram_session" || summary.provisional || summary.interrupted || !completeEvidence(current)) return null;
+  const links = new Map(), ids = new Set();
   let latest = 0;
   for (const row of rows) {
-    if (evidenceState(row) !== "fresh" || supersededChoice(row, row.latest_observed_at ?? 0)) continue;
+    if ((row.network ?? network) !== network || evidenceState(row) !== "fresh" || supersededChoice(row, row.latest_observed_at ?? 0)) continue;
     const connection = safeConnection(row, summary.verification_profile);
     if (!connection) continue;
     const when = row.latest_observed_at == null ? Date.parse(summary.completed_at) : row.latest_observed_at * 1000;
@@ -431,8 +516,14 @@ function telegramPost(current, rows) {
     const parsed = new URL(mode === "webproxy" ? row.web_link : connection);
     // Channel posts use HTTPS, independent of the app-opening format selected on a card.
     if (mode !== "webproxy" && [...parsed.searchParams.keys()].some(key => !["server", "port", "secret"].includes(key))) continue;
-    links.add((mode === "webproxy" ? "https://t.me/webproxy" : "https://t.me/proxy") + parsed.search);
+    const link = (mode === "webproxy" ? "https://t.me/webproxy" : "https://t.me/proxy") + parsed.search;
+    // Legacy snapshots without a candidate ID are deduplicated conservatively by host and port.
+    const id = /^[0-9a-f]{64}$/.test(row.candidate_id) ? row.candidate_id : row.server + ":" + row.port;
+    if (links.has(link) || ids.has(id) || (options.skip && options.skip.has(id))) continue;
+    ids.add(id);
+    links.set(link, row.telegram_p95_ms);
     latest = Math.max(latest, when);
+    if (links.size === options.limit) break;
   }
   if (!links.size) return null;
   const operator = operators.get(network.toLowerCase().replace(/[-_]/g, "")) || network;
@@ -440,44 +531,79 @@ function telegramPost(current, rows) {
   const clock = [time.getHours(), time.getMinutes()].map(value => String(value).padStart(2, "0")).join(":");
   const total = faDigits(links.size);
   const lines = [
-    "🚀 **پروکسی‌های تست‌شده تلگرام**", "",
+    "🚀 **" + options.title + "**", "",
     "📡 اپراتور: " + operator, "🕐 زمان تست: " + faDigits(clock),
     links.size === 1 ? "✅ ۱ پروکسی با موفقیت متصل شد." : "✅ هر " + total + " پروکسی با موفقیت متصل شدند.",
     "", "**لیست پروکسی‌ها:**", "",
   ];
   const icons = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
-  [...links].forEach((link, i) => lines.push(icons[i] + " پروکسی شماره " + faDigits(i + 1), link, ""));
-  lines.push("⚠️ توجه: پروکسی‌ها در زمان تست فعال بوده‌اند؛ پایداری اتصال در ساعات آینده تضمین‌شده نیست.",
-    "", "📌 پروکسی‌های جدید و تست‌شده:", "@SymexVPN");
-  return {text:lines.join("\n"), total};
+  if (options.date) {
+    const calendar = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {year:"numeric", month:"2-digit", day:"2-digit"});
+    if (calendar.resolvedOptions().calendar !== "persian") return null;
+    lines[3] += " · " + calendar.format(time);
+  }
+  [...links].forEach(([link, p95], i) => {
+    const label = [icons[i] + " " + options.item.replace("{n}", faDigits(i + 1))];
+    if (options.type) label.push(mode === "webproxy" ? "Telegram WEB" : "MTProto");
+    if (options.latency) {
+      const rounded = p95 % 1 === .5 && Math.floor(p95) % 2 === 0 ? Math.floor(p95) : Math.round(p95);
+      label.push("P95 " + rounded + " ms");
+    }
+    lines.push(label.join(" · "), link, "");
+  });
+  lines.push("⚠️ توجه: پروکسی‌ها در زمان تست فعال بوده‌اند؛ پایداری اتصال در ساعات آینده تضمین‌شده نیست.");
+  if (options.channel) lines.push("", "📌 پروکسی‌های جدید و تست‌شده:", options.channel);
+  return {text:lines.join("\n"), total, ids};
 }
 
-function copyTelegramList() {
+function refreshShare(current = snapshots.get(mode), rows = current ? filteredRows(current).rows : []) {
+  const options = postOptions();
+  const post = current && telegramPost(current, rows, options);
+  const message = options.error || (post ? faDigits(post.total) + " مورد آمادهٔ کپی است." :
+    mode === "web" ? "این قالب فقط برای پروکسی‌های تلگرام است." :
+    options.skip && telegramPost(current, rows, {...options, skip:false}) ? "مورد تازه‌ای نسبت به آخرین کپی وجود ندارد." :
+    "برای کپی فهرست، نتیجهٔ کامل و تازهٔ تلگرام لازم است.");
+  byId("share-info").textContent = message;
+  byId("share-info").classList.toggle("error", Boolean(options.error));
+  byId("copy-telegram-list").hidden = !post;
+  byId("edit-post").hidden = mode === "web" || !rows.length;
+  byId("share-channel").disabled = Boolean(byId("share-no-channel").checked);
+  byId("copy-preview").disabled = !post;
+  byId("preview-text").value = byId("post-preview").open && post ? post.text : "";
+  if (post) byId("share-label").textContent = "کپی فهرست تلگرام · " + post.total;
+  return post;
+}
+
+async function copyTelegramList() {
   const button = byId("copy-telegram-list");
   if (button.hidden) return;
   // Recheck freshness and the current filters immediately before touching the clipboard.
-  const current = snapshots.get(mode);
-  const post = current && telegramPost(current, filteredRows(current).rows);
+  const post = refreshShare(), scope = shareScope();
   if (!post) {
-    render(current, true);
-    status("برای کپی فهرست، نتیجهٔ تازه و تأییدشده لازم است.", true);
+    status(byId("share-info").textContent, true);
     return;
   }
-  return copyText(post.text, button, post.total);
+  if (await copyText(post.text, button, post.total)) {
+    previousCopies.set(scope, post.ids);
+    if (scope === shareScope() && byId("share-unique").checked) refreshShare();
+  }
 }
 
 let toastTimer;
+function notice(message) {
+  const toast = byId("share-toast");
+  clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.hidden = false;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 3000);
+}
 async function copyText(text, button, total) {
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
     await navigator.clipboard.writeText(text);
     if (total) {
-      const toast = byId("share-toast");
-      clearTimeout(toastTimer);
-      toast.textContent = "فهرست تلگرام با " + total + " پروکسی کپی شد.";
-      toast.hidden = false;
-      toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
-      return;
+      notice("فهرست تلگرام با " + total + " پروکسی کپی شد.");
+      return true;
     }
     const label = button.textContent;
     button.textContent = "کپی شد";
@@ -500,6 +626,80 @@ function node(tag, text = "", className = "") {
   if (className) item.className = className;
   return item;
 }
+
+let activeFeedback;
+function inSavedTopTen(row) {
+  // Filtering and sorting don't renumber the original ranks expected by /api/library.
+  return Number.isInteger(row.rank) && row.rank >= 1 && row.rank <= 10;
+}
+
+function feedbackReady(row) {
+  const current = snapshots.get(mode);
+  if (!controlToken || !current || current.mode !== mode || current.network !== network ||
+      current.summary.network !== network || current.state !== "ready" || mode === "web" ||
+      current.summary.interrupted !== false || current.summary.provisional !== false ||
+      !/^[a-f0-9]{64}$/.test(row.candidate_id) || !inSavedTopTen(row)) return false;
+  return current.rows.some(item => item.rank === row.rank && item.candidate_id === row.candidate_id &&
+    evidenceState(item) === "fresh" && strictQualified(item) && safeConnection(item));
+}
+
+function feedbackButton(row) {
+  const button = node("button", "ثبت تجربه", "button quiet");
+  button.type = "button";
+  button.setAttribute("aria-haspopup", "dialog");
+  const scope = {action:"feedback", mode, network, rank:row.rank, candidate_id:row.candidate_id};
+  const run = snapshots.get(mode)?.summary.run_id;
+  const current = () => mode === scope.mode && network === scope.network &&
+    snapshots.get(mode)?.summary.run_id === run && feedbackReady(row);
+  button.addEventListener("click", () => {
+    if (!current()) return;
+    activeFeedback = {scope, current};
+    const dialog = byId("feedback-dialog");
+    byId("feedback-context").textContent = network + " · " + row.server + ":" + row.port;
+    byId("feedback-outcome").value = "";
+    byId("feedback-save").disabled = false;
+    byId("feedback-info").textContent = "انتخاب شما در تاریخچهٔ همین شبکه ذخیره می‌شود و پیامی ارسال نمی‌کند.";
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute("open", "");
+    byId("feedback-outcome").focus();
+  });
+  return button;
+}
+
+function closeFeedback() {
+  activeFeedback = null;
+  const dialog = byId("feedback-dialog");
+  if (dialog.close) dialog.close();
+  else dialog.removeAttribute("open");
+}
+byId("feedback-cancel").addEventListener("click", closeFeedback);
+byId("feedback-dialog").addEventListener("cancel", () => { activeFeedback = null; });
+byId("feedback-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const entry = activeFeedback, button = byId("feedback-save"), info = byId("feedback-info");
+  const outcome = byId("feedback-outcome").value;
+  if (!entry || button.disabled || !feedbackLabels.some(([id]) => id === outcome)) return;
+  button.disabled = true;
+  if (!entry.current()) {
+    info.textContent = "نتیجه تغییر کرده یا منقضی شده است. دوباره آن را بررسی کنید.";
+    return;
+  }
+  info.textContent = "در حال ذخیره…";
+  try {
+    const result = await libraryRequest({...entry.scope, outcome});
+    if (result?.saved !== true) throw new Error();
+    if (entry !== activeFeedback) return;
+    closeFeedback();
+    if (network !== entry.scope.network || mode !== entry.scope.mode) return;
+    notice(outcome === "failed" || outcome === "drops"
+      ? "تجربه ثبت شد. یک جایگزین را بازآزمایی کنید." : "تجربه در تاریخچهٔ همین شبکه ثبت شد.");
+    refresh(false, false);
+  } catch {
+    if (entry !== activeFeedback) return;
+    button.disabled = false;
+    info.textContent = "ثبت تأیید نشد. پس از پایان آزمون، تاریخچه و اعتبار نتیجه را بررسی کنید.";
+  }
+});
 
 function resultCard(proxy, profile = proxy.verification_profile || "transport") {
   const strict = mode !== "web" && profile === "telegram_session" && strictQualified(proxy);
@@ -535,6 +735,11 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
   if (mode !== "web") {
     if (strict) {
       item.append(node("p", `مدت آزمون: ${milliseconds(proxy.avg_latency_ms)} · میانهٔ پینگ تلگرام: ${milliseconds(proxy.telegram_median_ms)} · نوسان پینگ: ${milliseconds(proxy.telegram_jitter_ms)} · ${proxy.ping_count} پاسخ پینگ معتبر · DCs ${proxy.dc_ids_verified.join(", ")}`, "measurement-note"));
+      const confidence = node("progress", "", "confidence");
+      confidence.max = 1;
+      confidence.value = proxy.reliability_lower_bound;
+      confidence.setAttribute("aria-label", "کران پایین اطمینان موفقیت اتصال‌های همین آزمون");
+      item.append(confidence);
       item.append(node("p", `کران پایین اطمینان: ${percentage(proxy.reliability_lower_bound)} (Wilson 95%، ${proxy.attempts} اتصال مجدد). این نمونهٔ کوتاه، دسترسی بلندمدت را ثابت نمی‌کند.`, "measurement-note"));
     } else {
       item.append(node("p", Number.isInteger(proxy.successes) && proxy.successes >= 2 && Number.isFinite(proxy.stability) ? `ثبات زمان آزمون: ${percentage(proxy.stability)} · فقط شواهد تشخیصی.` : "برای سنجش ثبات تأخیر، نمونه کافی نیست.", "measurement-note"));
@@ -584,11 +789,14 @@ function resultCard(proxy, profile = proxy.verification_profile || "transport") 
           ++choiceRequest; choiceJob = null; mark(); renderControl();
         });
         actions.append(select);
+        if (feedbackReady(proxy)) actions.append(feedbackButton(proxy));
       }
-      const favourite = node("button", "افزودن به علاقه‌مندی", "button quiet");
-      favourite.type = "button";
-      favourite.addEventListener("click", () => controlToken && validAction() && libraryAction({action: "favourite_add", mode, network, rank: proxy.rank, candidate_id: proxy.candidate_id}));
-      actions.append(favourite);
+      if (inSavedTopTen(proxy)) {
+        const favourite = node("button", "افزودن به علاقه‌مندی", "button quiet");
+        favourite.type = "button";
+        favourite.addEventListener("click", () => controlToken && validAction() && libraryAction({action: "favourite_add", mode, network, rank: proxy.rank, candidate_id: proxy.candidate_id}));
+        actions.append(favourite);
+      }
     }
     item.append(actions);
     const details = node("details", "", "connection-details");
@@ -650,9 +858,7 @@ function scanReason(current) {
 
 function renderResults(current) {
   const visible = filteredRows(current);
-  const post = telegramPost(current, visible.rows);
-  byId("copy-telegram-list").hidden = !post;
-  if (post) byId("share-label").textContent = "کپی فهرست تلگرام · " + post.total;
+  refreshShare(current, visible.rows);
   byId("results").replaceChildren(...visible.rows.map(proxy => resultCard(proxy, current.summary?.verification_profile || (mode === "web" ? "web" : "transport"))));
   byId("count-displayed").textContent = count(visible.rows.length);
   byId("result-count").textContent = `نمایش ${visible.rows.length} از ${visible.total} نتیجه`;
@@ -712,7 +918,7 @@ function render(current, force = false) {
   if (Number.isFinite(expiry)) expiryTimer = setTimeout(() => render(snapshots.get(mode), true), Math.max(50, expiry - Date.now() + 20));
   renderActivity(current);
   const profile = mode === "web" ? "web" : summary.verification_profile || "transport";
-  const strict = profile === "telegram_session" && current.rows.every(strictQualified) && [summary.strict_verified, summary.transport_reachable, summary.tested].every(Number.isInteger) && current.rows.length <= summary.strict_verified && summary.strict_verified <= summary.transport_reachable && summary.transport_reachable <= summary.tested && summary.verified === summary.strict_verified;
+  const strict = profile === "telegram_session" && completeEvidence(current);
   const invalidStrict = profile === "telegram_session" && !strict;
   if (invalidStrict) current = {...current, state: "corrupt", rows: [], message: "شواهد آزمون دقیق معتبر نیست؛ دوباره آزمایش کنید."};
   byId("verification-status").hidden = mode === "web";
@@ -737,6 +943,9 @@ function render(current, force = false) {
   const freshCount = current.rows.filter(row => evidenceState(row) === "fresh" && (mode === "web" || strict)).length;
   byId("count-verified").textContent = count(freshCount);
   byId("verified-description").textContent = "نتیجهٔ تازه در این فهرست";
+  byId("home-action").hidden = !controlToken || !freshCount || mode === "web" || interrupted || summary.provisional === true || current.state !== "ready";
+  byId("home-network").textContent = operators.get(network) || network;
+  byId("home-state").textContent = faDigits(freshCount) + " نتیجهٔ تازه";
   byId("quick-hint").textContent = freshCount ? "تا سه اتصال تازهٔ همین شبکه را بسنجید یا از کارت‌ها انتخاب کنید." : scanReason(current);
   if (!freshCount && current.rows.length && !interrupted) byId("results-title").textContent = "نتایج قبلی · نیازمند بازآزمایی";
   const timestamp = summary.completed_at ? new Date(summary.completed_at) : null;
@@ -777,7 +986,7 @@ function render(current, force = false) {
     for (const id of compareSelection) {
       if (!current.rows.some(row => row.candidate_id === id && evidenceState(row) === "fresh")) compareSelection.delete(id);
     }
-    byId("compare-choices").textContent = compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
+    byId("compare-choices").textContent = byId("choice-goal").value === "lite" ? "بررسی یک اتصال" : compareSelection.size ? `مقایسهٔ ${count(compareSelection.size)} انتخاب` : "مقایسهٔ سه اتصال برتر";
     renderResults(current);
     renderChoice();
     renderHealth(current);
@@ -915,12 +1124,22 @@ byId("clear-filters").addEventListener("click", () => {
   render(snapshots.get(mode), true);
   byId("search").focus();
 });
+const postFields = ["share-limit", "share-heading", "share-item", "share-channel"];
+const postFlags = ["share-date", "share-no-channel", "share-latency", "share-type", "share-unique"];
+for (const key of [...postFields, ...postFlags]) byId(key).addEventListener("input", () => refreshShare());
+byId("post-preview").addEventListener("toggle", () => refreshShare());
+byId("share-reset").addEventListener("click", () => {
+  for (const id of postFields) byId(id).value = id === "share-limit" ? "10" : "";
+  for (const id of postFlags) byId(id).checked = false;
+  refreshShare();
+});
+byId("copy-preview").addEventListener("click", copyTelegramList);
 byId("copy-telegram-list").addEventListener("click", copyTelegramList);
 document.addEventListener("keydown", event => {
   if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
       !(event.ctrlKey || event.metaKey) || !(event.code === "KeyS" || event.key?.toLowerCase() === "s") ||
       event.target?.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(event.target?.tagName) ||
-      byId("copy-dialog").open || byId("copy-telegram-list").hidden) return;
+      byId("copy-dialog").open || byId("feedback-dialog").open || byId("copy-telegram-list").hidden) return;
   event.preventDefault();
   if (!event.repeat) return copyTelegramList();
 });
@@ -953,6 +1172,21 @@ byId("control-network").addEventListener("change", () => {
     renderControl();
   } catch (error) { controlFeedback(error.message, true); }
 });
+byId("home-quick").addEventListener("click", () => {
+  const current = snapshots.get(mode);
+  if (!current || byId("home-action").hidden || byId("home-quick").disabled) return;
+  if (current.network !== network || current.summary.interrupted || current.summary.provisional ||
+      !completeEvidence(current) || !current.rows.some(row => evidenceState(row) === "fresh" &&
+        !supersededChoice(row, row.latest_observed_at ?? 0) && safeConnection(row))) {
+    render(current, true);
+    status("نتیجهٔ تازه‌ای برای اتصال سریع نمانده است. دوباره آزمون بگیرید.", true);
+    return;
+  }
+  byId("choice-goal").value = "message";
+  byId("quick-panel").scrollIntoView({block:"start"});
+  byId("control-quick-open").focus({preventScroll:true});
+  sendControl("quick-open");
+});
 byId("control-quick-open").addEventListener("click", () => sendControl("quick-open"));
 byId("choice-goal").addEventListener("change", () => {
   ++choiceRequest; choiceJob = null; renderControl();
@@ -960,6 +1194,7 @@ byId("choice-goal").addEventListener("change", () => {
 byId("compare-choices").addEventListener("click", () => sendControl("compare"));
 
 function resetChoices() {
+  if (activeFeedback) closeFeedback();
   ++choiceRequest; compareSelection.clear(); choiceJob = null;
 }
 
@@ -971,7 +1206,18 @@ function supersededChoice(row, testedAt = row.tested_at) {
     (!Number.isFinite(candidate.last_recheck_at) || candidate.last_recheck_at >= testedAt)));
 }
 
+const choiceGuide = {
+  message: "برای پیام، پاسخ‌گویی و اتصال مجدد بررسی می‌شود. دریافت پیام را در خود تلگرام امتحان کنید.",
+  lite: "تنها یک اتصال بازآزمایی می‌شود. سقف مصرف دادهٔ برنامه در این حالت حداکثر یک MiB است.",
+  stability: "این انتخاب بر پایهٔ بازآزمایی‌هاست. نتیجهٔ خوب در یک لحظه دوام اتصال را تضمین نمی‌کند.",
+  balanced: "تأخیر، نوسان و موفقیت اتصال‌های مجدد را کنار هم بسنجید.",
+  download: "سرعت و توقف‌های همان فایل آزمایشی در دو دریافت تازه مبنای مقایسه است.",
+  video: "برآورد از آزمون فایل به دست می‌آید. پخش ویدئو در تلگرام مستقیماً سنجیده نمی‌شود.",
+};
 function renderChoice() {
+  byId("choice-guide").textContent = choiceJob && choiceJob === controlJob?.id && ["running", "stopping"].includes(controlJob.state)
+    ? "در حال بازآزمایی اتصال‌ها… لینک‌ها پس از تکمیل بررسی نمایش داده می‌شوند."
+    : choiceGuide[byId("choice-goal").value] || "";
   clearTimeout(choiceExpiryTimer);
   const target = byId("choice-result");
   target.replaceChildren();
@@ -989,7 +1235,8 @@ function renderChoice() {
         : "بازآزمایی کامل نشد. برای دریافت پیشنهاد، دوباره امتحان کنید.";
       return;
     }
-    target.textContent = result.status === "no_fresh_media" ? "برای پیشنهاد دانلود، دو دور موفق و تازهٔ آزمون مدیا روی همین شبکه لازم است."
+    target.textContent = result.status === "no_fresh_media" && result.goal === "video" ? "برای برآورد ویدئو دو دور کامل و تازهٔ دانلود لازم است. نمونهٔ کوتاه کافی نیست."
+      : result.status === "no_fresh_media" ? "برای پیشنهاد دانلود، دو دور موفق و تازهٔ آزمون مدیا روی همین شبکه لازم است."
       : result.status === "recheck_failed" || result.choices.some(r => r && supersededChoice(r)) ? "بازآزمایی ناموفق بود. برای دریافت لینک معتبر، آزمون تازه‌ای بگیرید."
       : result.status === "expired" || result.choices.length ? "زمان اعتبار این انتخاب تمام شده است. بازآزمایی را تکرار کنید."
       : "اتصال تازه‌ای برای این انتخاب موجود نیست. آزمون جدیدی آغاز کنید یا آزمون موقت را به پایان برسانید.";
@@ -1005,7 +1252,16 @@ function renderChoice() {
       item.append(node("span", `تأخیر نسبت به ${Math.round(row.previous_p95_ms)} ms بیشتر شده است. جایگزین‌ها را بررسی کنید.`, "recheck-warning"));
     item.append(node("span", `تأخیر صدک ۹۵ برابر ${row.p95_ms} ms · نوسان ${row.jitter_ms} ms · ${row.successes}/${row.attempts} اتصال موفق`));
     item.append(node("span", `شبکهٔ ${result.network} · آزمون ${new Date(row.tested_at * 1000).toLocaleTimeString("fa-IR")} · معتبر تا ${new Date(row.expires_at * 1000).toLocaleTimeString("fa-IR")}`));
-    if (result.goal === "download") item.append(node("span", `${row.median_mbps} Mbps · ${row.stalls} توقف · اولین بایت ${row.median_ttfb_ms} ms${row.short_sample ? " · نمونهٔ کوتاه" : ""}`));
+    if (Number.isInteger(row.checks_last_day) && Number.isInteger(row.streak_minutes)) {
+      const history = row.protocol_evidence === "repeated" ? "تأیید در چند نوبت"
+        : row.protocol_evidence === "multi_dc" ? "تأیید در چند دیتاسنتر" : "شواهد محدود";
+      const span = row.checks_last_day > 1
+        ? " · " + faDigits(row.checks_last_day) + " نوبت در بازهٔ " + faDigits(row.streak_minutes) + " دقیقه"
+        : " · برای ارزیابی پایداری، در زمان دیگری هم آزمون بگیرید.";
+      item.append(node("span", history + span));
+    }
+    if (result.goal === "video" && Number.isFinite(row.minimum_round_mbps)) item.append(node("span", "حداقل سرعت دو دریافت " + row.minimum_round_mbps + " Mbps"));
+    if (["download", "video"].includes(result.goal)) item.append(node("span", `${row.median_mbps} Mbps · ${row.stalls} توقف · اولین بایت ${row.median_ttfb_ms} ms${row.short_sample ? " · نمونهٔ کوتاه" : ""}`));
     const proof = row.proof;
     if (checked && proof && proof.candidate_id === row.candidate_id && proof.server === row.server && proof.port === row.port && evidenceState(proof) === "fresh" && typeof row.link === "string") {
       const expected = mode === "webproxy" ? safeWebProxyConnection(proof, "telegram_session", proof.web_link) : safeConnection(proof);
@@ -1019,6 +1275,8 @@ function renderChoice() {
           }
         });
         item.append(link);
+        const saved = snapshots.get(mode)?.rows.find(r => r.candidate_id === row.candidate_id);
+        if (saved && feedbackReady(saved)) item.append(feedbackButton(saved));
       }
     }
     target.append(item);
@@ -1188,5 +1446,36 @@ function applyTheme() {
   byId("theme-toggle").setAttribute("aria-pressed", String(theme === "light"));
 }
 byId("theme-toggle").addEventListener("click", () => { theme = theme === "dark" ? "light" : "dark"; try { localStorage.setItem("revmamad-theme", theme); } catch {} applyTheme(); });
+// Anchors keep every section directly reachable, including on read-only dashboards.
+function installNavigation() {
+  const links = Array.from(document.querySelectorAll?.(".section-nav a") || []);
+  if (!links.length) return;
+  const sections = links.map(link => byId(link.hash.slice(1)));
+  let previous = 0, pending = false;
+  function sync() {
+    pending = false;
+    let index = 0;
+    if (window.scrollY > 8) {
+      const marker = Math.min(180, window.innerHeight * .3);
+      sections.forEach((section, i) => {
+        if (section.getBoundingClientRect().top <= marker) index = i;
+      });
+      if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2)
+        index = sections.length - 1;
+    }
+    if (index !== previous) {
+      links[previous].removeAttribute("aria-current");
+      links[index].setAttribute("aria-current", "location");
+      previous = index;
+    }
+  }
+  document.addEventListener("scroll", () => {
+    if (!pending) window.requestAnimationFrame(sync);
+    pending = true;
+  }, {passive:true});
+  window.addEventListener("resize", sync);
+  sync();
+}
 applyTheme();
 selectMode(mode);
+installNavigation();
