@@ -1,41 +1,71 @@
-# REVMAMAD
+# REVMAMAD · 5.0.0-beta.4
 
-## نصب یک‌خطی نسخهٔ 5.0.0-beta.3
+**[راهنمای کامل فارسی](docs/v5-beta4/REVMAMAD-fa.md) · [Full English guide](docs/v5-beta4/REVMAMAD-en.md) · [GitHub Release](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.4) · [ZIP](https://github.com/matinmt3/proxycl/releases/download/v5.0.0-beta.4/REVMAMAD-v5.0.0-beta.4.zip) · [Source](https://github.com/matinmt3/proxycl/tree/v5.0.0-beta.4)**
 
-در بخش مربوط به دستگاهتان دکمهٔ کپی را بزنید و دستور را داخل ترمینال اجرا کنید. نصب‌کننده بعد از نصب، منوی REVMAMAD را باز می‌کند.
+پروکسی‌های تلگرام را روی اینترنت خودتان آزمایش کنید، نتیجه‌ها را دوباره بسنجید و تا ده لینک معتبر را در یک متن فارسی کپی کنید. **بتای چهارم** برای آزمون عادی به حساب تلگرام نیاز ندارد.
 
-در بتای سوم، اسکن سریع با HTTPX 0.29 و کپی ناخواسته با کلیدهای F9 و Alt+R در ویندوز اصلاح شده‌اند. دستورهای زیر نسخهٔ جدید را به‌طور پیش‌فرض در پوشه‌ای جدا نصب می‌کنند. تنظیمات و نتایج نسخهٔ قبلی در پوشهٔ خودشان می‌مانند.
+Test Telegram proxies on your own network, recheck a shortlist and copy up to ten qualifying links in a Persian post. **Beta 4** runs standard checks without a Telegram login.
 
-### ویندوز · PowerShell
+## نصب یک‌خطی · One-line installation
 
-```powershell
-irm https://raw.githubusercontent.com/matinmt3/proxycl/main/win.ps1 | iex
-```
+فقط دستور دستگاه خودتان را اجرا کنید. نصب‌کننده منو را باز می‌کند. نسخه‌های قبلی در پوشه‌های جدا می‌مانند. این دستورها کد دانلودشده را اجرا می‌کنند. می‌توانید پیش از اجرا [اسکریپت اندروید](termux.sh) یا [اسکریپت ویندوز](win.ps1) را بخوانید.
 
-برای اجرای دوباره، `& "$HOME\Revmamad-v5-beta3-win\Run-REVMAMAD.cmd"` را در PowerShell بزنید.
+Run the command for your device. It opens the menu and uses a separate folder from earlier betas. These commands run downloaded code. Review the [Android script](termux.sh) or [Windows script](win.ps1) first if needed.
 
-### اندروید · Termux
+### اندروید · Android / Termux
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/main/termux.sh)
 ```
 
-اگر `curl` نصب نیست، یک بار `pkg install -y curl` را اجرا کنید. برای اجرای دوباره، `cd ~/Revmamad-v5-beta3 && python launcher.py` را بزنید.
+اگر curl نصب نیست، اول دستور زیر را در Termux اجرا کنید. If curl is missing, run this in Termux first.
 
-### کپی فهرست برای تلگرام
+```bash
+pkg install -y curl
+```
 
-۱. پیش از اسکن، در گزینهٔ **۸** شبکه را انتخاب کنید. برای همراه اول `mci`، برای ایرانسل `irancell` و برای رایتل `rightel` را بنویسید.
+اجرای دوباره · Run again
 
-۲. پس از نمایش نتایج کامل و تازه، **Ctrl+S** یا **C** را بزنید. روی گوشی در داشبورد گزینهٔ **کپی فهرست تلگرام** را لمس کنید.
+```bash
+cd ~/Revmamad-v5-beta4 && python launcher.py
+```
 
-۳. متن فارسی را در تلگرام بچسبانید. ساعت آزمون، نام شبکه، تعداد واقعی، حداکثر ده لینک به ترتیب نمایش و امضای `@SymexVPN` در متن می‌آید. برنامه پیامی ارسال نمی‌کند.
+### ویندوز · Windows PowerShell 5.1 / PowerShell 7
 
-[دانلود ZIP و گزارش آزمون بتای سوم](https://github.com/matinmt3/proxycl/releases/tag/v5.0.0-beta.3) · [نصب‌کنندهٔ ویندوز](win.ps1) · [نصب‌کنندهٔ ترموکس](termux.sh)
+```powershell
+irm https://raw.githubusercontent.com/matinmt3/proxycl/main/win.ps1 | iex
+```
+
+اجرای دوباره · Run again — `& "$HOME\Revmamad-v5-beta4-win\Run-REVMAMAD.cmd"`
+
+در صورت نبود Python 3.12 یا بالاتر، نصب‌کننده نصب Python 3.14 با WinGet را امتحان می‌کند. If Python 3.12+ is missing, the installer tries to install Python 3.14 through WinGet for your account.
+
+## اولین استفاده · First run
+
+| کلید / Key | فارسی | English |
+| --- | --- | --- |
+| `8` → `17` | نام شبکه را انتخاب و ذخیره کنید، مثل `wifi` یا `mci` | Pick and save a network label such as `wifi` or `mci` |
+| `1` / `S` | اسکن MTProto با تعداد دلخواه یا ALL / اسکن کوتاه | MTProto scan with a count or ALL / short scan |
+| `J` | حداکثر سه گزینه را تازه بسنجید. برای انتخاب لینک از منوی کپی Enter بزنید | Recheck up to three suggestions. Press Enter at the copy prompt to choose a link |
+| `P` / `Ctrl+S` / `C` | بعد از نمایش نتیجه، پیش‌نمایش یا کپی فهرست | Preview or copy a post at the results prompt |
+| `4` | داشبورد محلی را باز کنید و ترمینال را باز نگه دارید | Open the local dashboard and keep the terminal running |
+| `Ctrl+C` → `7` | اسکن را متوقف و صف همان شبکه را بعداً ادامه دهید | Stop a scan and resume its queue on the same network |
+| `W` / `M` / `6` | پایش / سایر گزینه‌ها / خروج | Monitor / more actions / exit |
+
+پروکسی را خودتان داخل تلگرام فعال کنید. اگر نتیجه‌ای تأیید نشد، شبکه و محدودیت‌ها را بررسی کنید و اسکن بزرگ‌تری انجام دهید. نتیجهٔ موقت یا منقضی قابل اتکا نیست. هرکس متن کپی‌شده را ببیند، به کلید اتصال پروکسی هم دسترسی دارد.
+
+Confirm the proxy yourself in Telegram. If none qualify, check the selected network and limits, then try a larger scan. Partial and expired results need a new check. The copied message includes proxy credentials.
+
+**وضعیت آزمون · Test status** — [گزارش آزمون / Validation report](https://github.com/matinmt3/proxycl/releases/download/v5.0.0-beta.4/RELEASE-VALIDATION.json) · [SHA-256](https://github.com/matinmt3/proxycl/releases/download/v5.0.0-beta.4/SHA256SUMS.txt)
+
+این نسخه آزمایشی است. عملکرد Telegram WEB عمومی، دانلود با ورود به حساب و پایداری چندروزه هنوز به آزمون میدانی نیاز دارند. کد بتای چهارم را از [برچسب نسخه](https://github.com/matinmt3/proxycl/tree/v5.0.0-beta.4) بگیرید. سورس اصلی شاخهٔ `main` هنوز مربوط به نسخهٔ ۳٫۴ است.
+
+This prerelease still needs field validation for public Telegram WEB relays, signed-in downloads and multi-day reliability. Use the [version tag](https://github.com/matinmt3/proxycl/tree/v5.0.0-beta.4) for Beta 4 source. The application files on `main` are still v3.4.
 
 ---
 
 <details>
-<summary>راهنمای نسخهٔ قدیمی ۳٫۴ روی شاخهٔ main</summary>
+<summary>راهنمای نسخهٔ قدیمی ۳٫۴ روی شاخهٔ main · Legacy v3.4 documentation</summary>
 
 ## REVMAMAD v3.4 — Telegram WEB, Adaptive Scans and Local Controls
 
