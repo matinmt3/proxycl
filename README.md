@@ -24,6 +24,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/matinmt3/proxycl/main/termux
 pkg install -y curl
 ```
 
+اگر هنگام ارتقای بسته‌ها دربارهٔ `openssl.cnf` پرسیده شد، متن گزینه‌ها را بخوانید. در پرسش `[default=N]` برای حفظ تنظیمات فعلی Enter بزنید. اگر نصب به دلیل بسته‌شدن ورودی در همین مرحله متوقف شد، در Termux دستور `dpkg --configure -a` را اجرا کنید، به پرسش پاسخ دهید و دستور نصب را دوباره بزنید.
+
+If a package upgrade asks about `openssl.cnf`, read the choices. At the `[default=N]` prompt, press Enter to keep the current configuration. If the installer stopped because input closed at this prompt, run `dpkg --configure -a` in Termux, answer the prompt and retry the install command.
+
 اجرای دوباره · Run again
 
 ```bash
